@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Momento Dynamic Island</title>
+    <link rel="stylesheet" href="./css/themes.css" />
+    <link rel="stylesheet" href="./css/playback.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent !important;
+        overflow: hidden;
+        -webkit-font-smoothing: antialiased;
+      }
+      /* Room around the pill for its shadow and the spring's overshoot. Window sizes live in src-tauri/src/lib.rs. */
+      #island-root {
+        display: flex;
+        justify-content: center;
+        padding-top: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="island-root"></div>
+    <script type="module" src="./js/island-window.js"></script>
+  </body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "name": "momento-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Momento — Offline-first music player with native floating Dynamic Island",
+  "scripts": {
+    "prepare:desktop": "node scripts/prepare-desktop.mjs",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "verify": "node scripts/verify-momento.mjs",
+    "manifest": "node scripts/generate-manifest.mjs",
+    "icons": "node scripts/generate-icons.mjs",
+    "site": "node scripts/build-site.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.7"
+  },
+  "license": "MIT"
+}

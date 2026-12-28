@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1430" />
+    <meta name="description" content="A music player for the songs you own." />
+    <title>Momento</title>
+
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+    <link rel="stylesheet" href="./css/reset.css" />
+    <link rel="stylesheet" href="./css/themes.css" />
+    <link rel="stylesheet" href="./css/playback.css" />
+    <link rel="stylesheet" href="./css/variables.css" />
+    <link rel="stylesheet" href="./css/typography.css" />
+    <link rel="stylesheet" href="./css/layout.css" />
+    <link rel="stylesheet" href="./css/components.css" />
+    <link rel="stylesheet" href="./css/player.css" />
+    <link rel="stylesheet" href="./css/animations.css" />
+    <link rel="stylesheet" href="./css/responsive.css" />
+
+    <script>
+      // Set before first paint so the app never flashes the wrong theme. app.js validates it properly.
+      try {
+        const saved = localStorage.getItem('momento.theme');
+        if (saved && saved !== 'dark') document.documentElement.dataset.theme = saved === 'light' ? 'minimal' : saved;
+      } catch {
+        /* storage blocked: keep the default */
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to music library</a>
+    <div id="app" class="app-shell"></div>
+    <input id="audio-files-picker" type="file" multiple accept="audio/*" hidden />
+    <input id="folder-picker-fallback" type="file" webkitdirectory multiple accept="audio/*" hidden />
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

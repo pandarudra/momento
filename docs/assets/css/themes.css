@@ -1,0 +1,244 @@
+/*
+ * Themes. Every colour in the app, the island window, the pop-out and the landing page comes from here.
+ * Selectors are attribute-only (not html[...]) so any element can preview a theme.
+ * To add one: copy a block, then add its entry to js/themes.js. `npm run verify` checks contrast.
+ */
+@font-face {
+  font-family: 'Archivo';
+  src: url('../fonts/archivo-latin-ext.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo';
+  src: url('../fonts/archivo-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --font-sans: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --art-h: 250; /* hue of the current cover, set by services/cover-color.js */
+  --art-c: 1; /* 0 for black-and-white covers */
+  --ease-spring: cubic-bezier(0.3, 1.2, 0.4, 1);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, 0.038, 0.132, 0.254, 0.387, 0.515, 0.633, 0.735, 0.819, 0.886, 0.938, 0.975, 1.001, 1.017, 1.027, 1.031, 1.031, 1.029, 1.026, 1.022, 1.018, 1.014, 1.01, 1.007, 1.005, 1.003, 1.001, 1, 1);
+  }
+}
+
+/* Navy night, moon-yellow light. The default. */
+:root,
+[data-theme='midnight'] {
+  color-scheme: dark;
+  --bg-primary: #0b1430;
+  --bg-secondary: #0e193a;
+  --bg-elevated: #142149;
+  --bg-surface: #1a2957;
+  --bg-surface-hover: #223367;
+  --text-primary: #eef2ff;
+  --text-secondary: #b8c4e8;
+  --text-muted: #93a2cf;
+  --accent: #ffd166;
+  --accent-hover: #ffdd8c;
+  --text-on-accent: #1c1503;
+  --border-subtle: #1d2b58;
+  --border-strong: #34467f;
+  --shadow-rgb: 2 6 22;
+  --island-bg: #040817;
+  --island-ink: #eef2ff;
+  --island-accent: #ffd166;
+  --display-stretch: 116%;
+  --display-weight: 680;
+}
+
+/* Paper, ink, nothing else. */
+[data-theme='minimal'] {
+  color-scheme: light;
+  --bg-primary: #ffffff;
+  --bg-secondary: #ffffff;
+  --bg-elevated: #f6f6f6;
+  --bg-surface: #f0f0f0;
+  --bg-surface-hover: #e6e6e6;
+  --text-primary: #000000;
+  --text-secondary: #474747;
+  --text-muted: #666666;
+  --accent: #000000;
+  --accent-hover: #333333;
+  --text-on-accent: #ffffff;
+  --border-subtle: #ebebeb;
+  --border-strong: #cccccc;
+  --shadow-rgb: 0 0 0;
+  --island-bg: #000000;
+  --island-ink: #ffffff;
+  --island-accent: #ffffff;
+  --display-stretch: 100%;
+  --display-weight: 500;
+}
+
+/* Morning mist over a lake. Rounder and slower than the rest. */
+[data-theme='calm'] {
+  color-scheme: light;
+  --bg-primary: #e2ebe7;
+  --bg-secondary: #d8e4df;
+  --bg-elevated: #edf3f0;
+  --bg-surface: #cfddd7;
+  --bg-surface-hover: #c3d4cc;
+  --text-primary: #18302a;
+  --text-secondary: #365148;
+  --text-muted: #48625a;
+  --accent: #1b6354;
+  --accent-hover: #155044;
+  --text-on-accent: #f2f8f5;
+  --border-subtle: #cbdad4;
+  --border-strong: #a6bfb5;
+  --shadow-rgb: 24 60 50;
+  --island-bg: #14302a;
+  --island-ink: #e9f3ef;
+  --island-accent: #8fdcc4;
+  --display-stretch: 92%;
+  --display-weight: 420;
+}
+
+/* True black for OLED screens. */
+[data-theme='black'] {
+  color-scheme: dark;
+  --bg-primary: #000000;
+  --bg-secondary: #000000;
+  --bg-elevated: #121212;
+  --bg-surface: #1c1c1c;
+  --bg-surface-hover: #282828;
+  --text-primary: #ffffff;
+  --text-secondary: #bdbdbd;
+  --text-muted: #949494;
+  --accent: #ffffff;
+  --accent-hover: #dedede;
+  --text-on-accent: #000000;
+  --border-subtle: #1f1f1f;
+  --border-strong: #3d3d3d;
+  --shadow-rgb: 0 0 0;
+  --island-bg: #161616;
+  --island-ink: #ffffff;
+  --island-accent: #ffffff;
+  --display-stretch: 108%;
+  --display-weight: 600;
+}
+
+/* Oxblood sleeve, amber lamp. */
+[data-theme='vinyl'] {
+  color-scheme: dark;
+  --bg-primary: #2b0f13;
+  --bg-secondary: #230b0f;
+  --bg-elevated: #39171b;
+  --bg-surface: #441d21;
+  --bg-surface-hover: #53262a;
+  --text-primary: #ffeee0;
+  --text-secondary: #e6c0b0;
+  --text-muted: #cba092;
+  --accent: #ffa55f;
+  --accent-hover: #ffba85;
+  --text-on-accent: #2b0f13;
+  --border-subtle: #44191e;
+  --border-strong: #6d3338;
+  --shadow-rgb: 16 2 4;
+  --island-bg: #130507;
+  --island-ink: #ffeee0;
+  --island-accent: #ffa55f;
+  --display-stretch: 82%;
+  --display-weight: 720;
+}
+
+/* The yellow sports tape player everyone wanted. */
+[data-theme='cassette'] {
+  color-scheme: light;
+  --bg-primary: #ffce1f;
+  --bg-secondary: #fac400;
+  --bg-elevated: #ffda55;
+  --bg-surface: #f3ba00;
+  --bg-surface-hover: #e9b200;
+  --text-primary: #17140a;
+  --text-secondary: #37300c;
+  --text-muted: #4a400c;
+  --accent: #991200;
+  --accent-hover: #7a0e00;
+  --text-on-accent: #ffffff;
+  --border-subtle: #ebb400;
+  --border-strong: #a88100;
+  --shadow-rgb: 110 80 0;
+  --island-bg: #17140a;
+  --island-ink: #fff3c4;
+  --island-accent: #ffce1f;
+  --display-stretch: 125%;
+  --display-weight: 820;
+}
+
+/* Takes its hue from whatever is playing. Lightness is fixed so text stays readable on any cover. */
+[data-theme='cover'] {
+  color-scheme: dark;
+  --bg-primary: oklch(0.21 calc(0.05 * var(--art-c)) var(--art-h));
+  --bg-secondary: oklch(0.18 calc(0.045 * var(--art-c)) var(--art-h));
+  --bg-elevated: oklch(0.26 calc(0.055 * var(--art-c)) var(--art-h));
+  --bg-surface: oklch(0.3 calc(0.06 * var(--art-c)) var(--art-h));
+  --bg-surface-hover: oklch(0.35 calc(0.065 * var(--art-c)) var(--art-h));
+  --text-primary: oklch(0.97 calc(0.012 * var(--art-c)) var(--art-h));
+  --text-secondary: oklch(0.84 calc(0.035 * var(--art-c)) var(--art-h));
+  --text-muted: oklch(0.75 calc(0.045 * var(--art-c)) var(--art-h));
+  --accent: oklch(0.84 calc(0.12 * var(--art-c)) var(--art-h));
+  --accent-hover: oklch(0.9 calc(0.09 * var(--art-c)) var(--art-h));
+  --text-on-accent: oklch(0.2 calc(0.04 * var(--art-c)) var(--art-h));
+  --border-subtle: oklch(0.29 calc(0.05 * var(--art-c)) var(--art-h));
+  --border-strong: oklch(0.45 calc(0.07 * var(--art-c)) var(--art-h));
+  --shadow-rgb: 0 0 0;
+  --island-bg: oklch(0.13 calc(0.03 * var(--art-c)) var(--art-h));
+  --island-ink: oklch(0.97 calc(0.012 * var(--art-c)) var(--art-h));
+  --island-accent: oklch(0.84 calc(0.12 * var(--art-c)) var(--art-h));
+  --display-stretch: 110%;
+  --display-weight: 700;
+}
+
+/* Values computed from the block above, for whichever element carries the theme. */
+:root,
+[data-theme] {
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 9999px;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-ring: color-mix(in srgb, var(--accent) 38%, transparent);
+  --bg-glass: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+  --shadow-sm: 0 1px 3px rgb(var(--shadow-rgb) / 0.3);
+  --shadow-md: 0 8px 24px rgb(var(--shadow-rgb) / 0.32);
+  --shadow-lg: 0 22px 56px rgb(var(--shadow-rgb) / 0.42);
+}
+[data-theme='minimal'],
+[data-theme='calm'],
+[data-theme='cassette'] {
+  --shadow-sm: 0 1px 2px rgb(var(--shadow-rgb) / 0.1);
+  --shadow-md: 0 8px 22px rgb(var(--shadow-rgb) / 0.13);
+  --shadow-lg: 0 22px 52px rgb(var(--shadow-rgb) / 0.2);
+}
+[data-theme='minimal'] {
+  --accent-soft: #ebebeb;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+}
+[data-theme='calm'] {
+  --radius-xs: 8px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 22px;
+  --radius-xl: 30px;
+  --dur-fast: 180ms;
+  --dur-base: 280ms;
+  --dur-slow: 420ms;
+}

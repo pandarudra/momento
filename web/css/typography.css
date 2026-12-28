@@ -1,0 +1,68 @@
+/* .display is the theme's own voice: each theme sets its width and weight. */
+
+
+.section-heading {
+  font-size: 1.3rem;
+  font-weight: 640;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+
+
+
+.display {
+  font-stretch: var(--display-stretch);
+  font-weight: var(--display-weight);
+  line-height: 1.02;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+
+.page-title {
+  font-size: clamp(2rem, 3.6vw, 3.1rem);
+}
+
+.count {
+  margin-top: 6px;
+  color: var(--text-muted);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.secondary {
+  color: var(--text-secondary);
+}
+
+mark.search-hit {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+}

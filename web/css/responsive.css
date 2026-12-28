@@ -1,0 +1,219 @@
+/* Responsive Layouts: Desktop, Laptop, Tablet & Mobile */
+
+@media (max-width: 1080px) {
+  :root {
+    --gutter: 24px;
+  }
+
+  .song-list__head,
+  .song-row {
+    grid-template-columns: 38px minmax(180px, 2fr) minmax(110px, 1fr) 64px 74px;
+  }
+
+  .song-list__col-album,
+  .song-row__album {
+    display: none;
+  }
+
+  .sleeve {
+    --size: 230px;
+  }
+
+  .player-bar {
+    grid-template-columns: minmax(160px, 1fr) minmax(280px, 1.4fr) auto;
+  }
+
+  .volume-wrap {
+    width: 96px;
+  }
+}
+
+@media (max-width: 860px) {
+  .now-playing__content {
+    flex-direction: column;
+    justify-content: safe center;
+  }
+
+  .now-playing .sleeve {
+    --size: min(300px, 62vw, 40vh);
+    margin-right: calc(var(--size) * 0.3);
+    transform: translateX(calc(var(--size) * 0.06));
+  }
+
+  .now-playing__next {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --gutter: 16px;
+    --player-bar-height: 70px;
+  }
+
+  .app-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr var(--player-bar-height) var(--mobile-nav-height);
+    grid-template-areas:
+      'main'
+      'player'
+      'mobilenav';
+  }
+
+  .app-shell.is-sidebar-collapsed {
+    grid-template-columns: 1fr;
+  }
+
+  .app-shell.is-player-minimized {
+    grid-template-rows: 1fr 0px var(--mobile-nav-height);
+  }
+
+  .sidebar {
+    display: none;
+  }
+
+  .mobile-nav {
+    grid-area: mobilenav;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: center;
+    height: var(--mobile-nav-height);
+    background: var(--bg-secondary);
+    border-top: 1px solid var(--border-subtle);
+    padding: 0 var(--space-2);
+    z-index: var(--z-player);
+  }
+
+  .mobile-nav__item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 48px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+  }
+
+  .mobile-nav__item svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .mobile-nav__item.is-active {
+    color: var(--accent);
+  }
+
+  .player-bar {
+    grid-template-columns: 1fr auto;
+    padding: 0 var(--space-3);
+    gap: var(--space-3);
+  }
+
+  .player-bar__center,
+  .player-bar__right {
+    display: none;
+  }
+
+  .player-bar__mobile-actions {
+    display: flex !important;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .song-list__head {
+    display: none;
+  }
+
+  .song-row {
+    grid-template-columns: 1fr auto;
+    padding: 10px var(--space-3);
+  }
+
+  .song-row__index,
+  .song-row__artist,
+  .song-row__duration {
+    display: none;
+  }
+
+  .song-row__sub-mobile {
+    display: block;
+  }
+
+  .detail-header {
+    grid-template-columns: 1fr;
+    gap: var(--space-5);
+  }
+
+  .detail-header__art {
+    width: 170px;
+    height: 170px;
+  }
+
+  .search-trigger .kbd,
+  .topbar .btn span,
+  .topbar [data-action='show-shortcuts'] {
+    display: none;
+  }
+
+  .topbar .btn {
+    width: 40px;
+    padding: 0;
+  }
+
+  .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .toast-stack {
+    right: var(--space-3);
+    left: var(--space-3);
+    bottom: calc(var(--player-bar-height) + var(--mobile-nav-height) + var(--space-3));
+  }
+
+  .app-shell.is-player-minimized .toast-stack {
+    bottom: calc(var(--mobile-nav-height) + var(--space-3));
+  }
+
+  .queue-drawer {
+    bottom: calc(var(--player-bar-height) + var(--mobile-nav-height));
+  }
+
+  .app-shell.is-player-minimized .queue-drawer {
+    bottom: var(--mobile-nav-height);
+  }
+}
+
+.player-bar__mobile-actions {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .player-bar__mobile-actions [data-pb="float-window"] {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .stage {
+    gap: var(--space-6);
+  }
+
+  .stage .sleeve {
+    --size: 200px;
+  }
+}
+
+@media (max-width: 600px) {
+  .stage {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .stage .sleeve {
+    --size: min(230px, 62vw);
+  }
+}

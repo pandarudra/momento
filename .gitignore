@@ -1,0 +1,15 @@
+node_modules/
+dist-desktop/
+src-tauri/target/
+src-tauri/gen/
+
+# Your music stays yours: never commit songs or the list of them
+storage/
+web/data/library-manifest.json
+
+# Local tooling
+.agents/
+.claude/
+.github/modernize/
+skills-lock.json
+.DS_Store

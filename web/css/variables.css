@@ -1,0 +1,52 @@
+/* Sizes, spacing, timing and layers. Colours, corners and type live in themes.css. */
+:root {
+  /* Spacing scale (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Typography scale */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.8125rem;    /* 13px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-md: 1.0625rem;    /* 17px */
+  --text-lg: 1.25rem;      /* 20px */
+  --text-xl: 1.625rem;     /* 26px */
+  --text-2xl: 2.25rem;     /* 36px */
+  --text-hero: clamp(2.5rem, 5.4vw, 5rem);
+
+  /* Layout dimensions */
+  --sidebar-width: 248px;
+  --sidebar-collapsed: 76px;
+  --topbar-height: 68px;
+  --player-bar-height: 88px;
+  --mobile-nav-height: 62px;
+  --gutter: 32px;
+
+  /* Animation tokens */
+  --dur-fast: 110ms;
+  --dur-base: 175ms;
+  --dur-slow: 260ms;
+  --dur-enter: 380ms;
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-player: 40;
+  --z-drawer: 60;
+  --z-island: 70;
+  --z-now-playing: 80;
+  --z-overlay: 90;
+  --z-menu: 100;
+  --z-toast: 110;
+}

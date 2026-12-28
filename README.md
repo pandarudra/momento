@@ -1,0 +1,74 @@
+# Momento
+
+A music player for the songs you own. It plays the audio files on your computer, works without internet, and turns into a small Dynamic Island on top of your other windows when you switch away.
+
+![Momento's home screen](docs/assets/shots/midnight.webp)
+
+- **Seven themes**: Midnight, Minimal, Calm, Cover (follows the album art), Vinyl, Cassette and Black
+- **Dynamic Island** in three sizes, always on top on the desktop
+  - On Linux the app runs through XWayland so the island can stay centred on top. Set `GDK_BACKEND=wayland` to turn that off.
+- **Library**: albums, artists, playlists, favorites, play counts, search, queue
+- **Formats**: MP3, FLAC, WAV, OGG, M4A, AAC, Opus. Titles and covers are read from MP3 (ID3v2) tags; other formats show their file name
+- **No account, no tracking, no network requests**
+
+## Run it
+
+Desktop app. Needs [Node](https://nodejs.org), [Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
+
+```bash
+npm install
+npm run dev
+```
+
+In a browser, no install needed:
+
+```bash
+npx serve . -l 8000   # then open http://localhost:8000/web/
+```
+
+Serve the project root, not `web/`. Use a server that supports range requests, as `serve` does; Python's `http.server` doesn't, so seeking won't work with it.
+
+To have songs load by themselves when running from source, put them in `storage/` and run `npm run manifest`. Both are ignored by git.
+
+> **Adding music in the desktop app moves the files** from where they are into Momento's own folder.
+
+## Make a theme
+
+1. Copy a block in [`web/css/themes.css`](web/css/themes.css) and change its colors.
+2. Add a line for it in [`web/js/themes.js`](web/js/themes.js).
+3. Run `npm run verify`. It fails if any text in the theme is too faint to read.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Desktop app |
+| `npm run build` | Installers for the system you're on |
+| `npm run verify` | Checks playback logic, tags, themes and contrast |
+| `npm run manifest` | Lists the songs in `storage/` for browser mode |
+| `npm run icons` | Rebuilds app icons from `web/icon.svg` |
+| `npm run site` | Copies shared styles and the island into the landing page |
+
+## Where things are
+
+```
+web/            the app: plain HTML, CSS and ES modules, no build step
+  css/themes.css      every color
+  css/playback.css    sliders, play button and the island
+  js/components/island-view.js   the island, used by all four places it appears
+src-tauri/      desktop shell: windows, file access
+docs/           landing page
+scripts/        the commands above
+```
+
+## Release
+
+1. In [`docs/index.html`](docs/index.html), set `data-repo` to your `user/repository`.
+2. Push a tag such as `v1.0.0`. GitHub Actions builds for Mac, Windows and Linux into a draft release.
+3. Publish the draft. The landing page's download buttons find the files by themselves.
+
+To host the landing page: repository Settings, Pages, deploy from `main` and `/docs`.
+
+## License
+
+[MIT](LICENSE). The bundled Archivo typeface is under the [SIL Open Font License](web/fonts/Archivo-OFL.txt).
