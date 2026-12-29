@@ -1,6 +1,16 @@
+<img src="web/icon.png" width="96" alt="" />
+
 # Momento
 
 A music player for the songs you own. It plays the audio files on your computer, works without internet, and turns into a small Dynamic Island on top of your other windows when you switch away.
+
+<p>
+  <a href="https://pandarudra.github.io/momento/#download"><img src="docs/assets/buttons/mac.svg" height="46" alt="Download for Mac" /></a>
+  <a href="https://pandarudra.github.io/momento/#download"><img src="docs/assets/buttons/windows.svg" height="46" alt="Download for Windows" /></a>
+  <a href="https://pandarudra.github.io/momento/#download"><img src="docs/assets/buttons/linux.svg" height="46" alt="Download for Linux" /></a>
+</p>
+
+Free. All versions are on the [releases page](https://github.com/pandarudra/momento/releases/latest).
 
 ![Momento's home screen](docs/assets/shots/midnight.webp)
 
@@ -56,7 +66,7 @@ The desktop app never moves, copies or deletes your music. It keeps a list in `l
 | `npm run verify` | Checks playback logic, tags, themes and contrast |
 | `cargo test` in `src-tauri/` | Checks linking, moving and finding songs |
 | `npm run manifest` | Lists the songs in `storage/` for browser mode |
-| `npm run icons` | Rebuilds app icons from `web/icon.svg` |
+| `npm run icons` | Rebuilds app icons from `src-tauri/app-icon.png` |
 | `npm run site` | Copies shared styles and the island into the landing page |
 
 ## Where things are

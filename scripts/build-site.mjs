@@ -13,7 +13,7 @@ const WEB = join(ROOT, 'web');
 const OUT = join(ROOT, 'docs', 'assets');
 
 mkdirSync(join(OUT, 'css'), { recursive: true });
-for (const f of ['css/themes.css', 'css/playback.css', 'fonts', 'icon.svg']) cpSync(join(WEB, f), join(OUT, f), { recursive: true });
+for (const f of ['css/themes.css', 'css/playback.css', 'fonts', 'icon.png']) cpSync(join(WEB, f), join(OUT, f), { recursive: true });
 
 // ponytail: line-based joining; works while these files use only named imports and top-level exports. Use a bundler past that.
 const modules = ['themes.js', 'utils/format-time.js', 'utils/icons.js', 'utils/scrubber.js', 'components/island-view.js'];

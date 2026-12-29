@@ -107,7 +107,7 @@ function cleanTitleFromFilename(filename) {
 
 const SVG_ICONS = {
   brand: `<svg viewBox="0 0 32 32" aria-hidden="true">
-    <path fill="currentColor" fill-rule="evenodd" d="M16 1a15 15 0 1 1 0 30 15 15 0 0 1 0-30Zm0 4.3a10.7 10.7 0 1 0 0 21.4 10.7 10.7 0 0 0 0-21.4Zm0 1.7a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm-2.2 6.6a2.4 2.4 0 0 0 0 4.8h4.4a2.4 2.4 0 0 0 0-4.8h-4.4Z"/>
+    <path fill="currentColor" d="M27.74 6.66A15 15 0 1 1 25.39 4.30L24.20 5.78A13.1 13.1 0 1 0 26.25 7.85ZM5.05 15.95A10.95 10.95 0 0 1 22.55 7.23L21.95 8.03A9.95 9.95 0 0 0 6.05 15.96ZM24.80 9.49A10.95 10.95 0 0 1 16.00 26.95L16.00 25.95A9.95 9.95 0 0 0 24.00 10.08ZM12.1 13.6h7.8a2.4 2.4 0 0 1 0 4.8h-7.8a2.4 2.4 0 0 1 0-4.8Z"/>
   </svg>`,
   home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`,
   music: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
