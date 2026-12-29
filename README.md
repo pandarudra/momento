@@ -104,10 +104,15 @@ scripts/        the commands above
 ## Release
 
 1. If you forked this, set `data-repo` in [`docs/index.html`](docs/index.html) to your `user/repository`.
-2. Push a tag such as `v1.0.0`. GitHub Actions builds for Mac, Windows and Linux into a draft release.
-3. Publish the draft. The landing page's download buttons find the files by themselves.
+2. Set the new version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, and move the "Unreleased" notes in [`CHANGELOG.md`](CHANGELOG.md) under it.
+3. Push a tag such as `v1.1.0`. GitHub Actions builds for Mac, Windows and Linux into a draft release.
+4. Publish the draft. The landing page's download buttons find the files by themselves.
 
 To host the landing page: repository Settings, Pages, deploy from `main` and `/docs`.
+
+## Contributing
+
+Bug reports, ideas, themes and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up, check and send a change. Report security problems [privately](SECURITY.md). What's new is in the [changelog](CHANGELOG.md).
 
 ## License
 

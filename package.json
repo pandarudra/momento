@@ -17,5 +17,11 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.7"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "homepage": "https://pandarudra.github.io/momento/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pandarudra/momento.git"
+  },
+  "bugs": "https://github.com/pandarudra/momento/issues"
 }
