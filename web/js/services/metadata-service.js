@@ -259,18 +259,20 @@ export async function extractTrackMetadata(trackInput) {
 
   if (cached && cached.title) {
     return {
-      title: cached.title,
+      title: cached.untitled ? cleanTitleFromFilename(trackInput.filename) : cached.title,
       artist: cached.artist || 'Unknown Artist',
       album: cached.album || 'Unknown Album',
       year: cached.year || '',
       trackNumber: cached.trackNumber || null,
       duration: cached.duration || 0,
       artworkUrl: cached.artworkBlob ? getArtworkUrl(cacheKey, cached.artworkBlob) : '',
-      fromCache: true,
+      untitled: Boolean(cached.untitled),
+      metadataLoaded: true,
     };
   }
 
   let parsed = null;
+  let readable = !trackInput.missing;
   try {
     if (trackInput.file) {
       const headSlice = new Uint8Array(await trackInput.file.slice(0, 10).arrayBuffer());
@@ -279,18 +281,19 @@ export async function extractTrackMetadata(trackInput) {
         const tagSlice = await trackInput.file.slice(0, Math.min(size, 2_000_000)).arrayBuffer();
         parsed = parseID3v2Buffer(tagSlice);
       }
-    } else if (trackInput.src) {
+    } else if (readable) {
       const prefix = await readStreamPrefix(trackInput.src, 1_500_000);
       parsed = parseID3v2Buffer(prefix);
     }
   } catch {
-    parsed = null;
+    readable = false;
   }
 
   const fallbackTitle = cleanTitleFromFilename(trackInput.filename);
   const metadata = {
     cacheKey,
     title: parsed?.title || fallbackTitle || 'Untitled Track',
+    untitled: !parsed?.title,
     artist: parsed?.artist || 'Unknown Artist',
     album: parsed?.album || 'Unknown Album',
     year: parsed?.year || '',
@@ -299,11 +302,12 @@ export async function extractTrackMetadata(trackInput) {
     artworkBlob: parsed?.artworkBlob || null,
   };
 
-  if (!metadata.duration && trackInput.src) {
+  if (!metadata.duration && readable) {
     metadata.duration = await probeAudioDuration(trackInput.src);
   }
 
-  await storageService.setCachedMetadata(metadata);
+  // A file that could not be opened now may be fine later, so only remember what was really read.
+  if (readable) await storageService.setCachedMetadata(metadata);
 
   return {
     title: metadata.title,
@@ -313,6 +317,7 @@ export async function extractTrackMetadata(trackInput) {
     trackNumber: metadata.trackNumber,
     duration: metadata.duration,
     artworkUrl: metadata.artworkBlob ? getArtworkUrl(cacheKey, metadata.artworkBlob) : '',
-    fromCache: false,
+    untitled: metadata.untitled,
+    metadataLoaded: readable,
   };
 }

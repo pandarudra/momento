@@ -23,6 +23,7 @@ if (phone) {
   $(`[data-system="${yours}"] .files`).classList.add('is-yours');
 }
 
+const notYet = () => ($('#status').textContent = 'The first release is on its way. Downloads will open here.');
 if (released) {
   const github = `https://github.com/${REPO}`;
   $('[data-repo-name]').textContent = REPO;
@@ -42,9 +43,8 @@ if (released) {
       });
       $('#status').textContent = `Latest version: ${tag_name.replace(/^v/, '')}`;
     })
-    .catch(() => {});
+    .catch((status) => status === 404 && notYet());
 } else {
-  const notYet = () => ($('#status').textContent = 'The first release is on its way. Downloads will open here.');
   document.querySelectorAll('[data-file], [data-os]').forEach((a) => a.addEventListener('click', notYet));
 }
 

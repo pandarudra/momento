@@ -7,7 +7,7 @@
   "scripts": {
     "prepare:desktop": "node scripts/prepare-desktop.mjs",
     "tauri": "tauri",
-    "dev": "tauri dev",
+    "dev": "tauri dev --config \"{\\\"build\\\":{\\\"frontendDist\\\":\\\"../web\\\"}}\"",
     "build": "tauri build",
     "verify": "node scripts/verify-momento.mjs",
     "manifest": "node scripts/generate-manifest.mjs",

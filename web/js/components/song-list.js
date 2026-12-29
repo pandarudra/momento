@@ -41,10 +41,10 @@ export function renderSongList(
 
       const reorderHtml = playlistId
         ? `
-          <button type="button" class="icon-btn" data-action="pl-move-up" data-playlist-id="${escapeHtml(playlistId)}" data-index="${idx}" title="Move up" aria-label="Move ${escapeHtml(track.title)} up" ${idx === 0 ? 'disabled' : ''}>
+          <button type="button" class="icon-btn" data-action="pl-move" data-step="-1" data-playlist-id="${escapeHtml(playlistId)}" data-track-id="${escapeHtml(track.id)}" title="Move up" aria-label="Move ${escapeHtml(track.title)} up" ${idx === 0 ? 'disabled' : ''}>
             ${icon('arrowUp')}
           </button>
-          <button type="button" class="icon-btn" data-action="pl-move-down" data-playlist-id="${escapeHtml(playlistId)}" data-index="${idx}" title="Move down" aria-label="Move ${escapeHtml(track.title)} down" ${idx === tracks.length - 1 ? 'disabled' : ''}>
+          <button type="button" class="icon-btn" data-action="pl-move" data-step="1" data-playlist-id="${escapeHtml(playlistId)}" data-track-id="${escapeHtml(track.id)}" title="Move down" aria-label="Move ${escapeHtml(track.title)} down" ${idx === tracks.length - 1 ? 'disabled' : ''}>
             ${icon('arrowDown')}
           </button>
         `
@@ -52,13 +52,11 @@ export function renderSongList(
 
       return `
         <div
-          class="song-row${isCurrent ? ' is-playing' : ''}"
+          class="song-row${isCurrent ? ' is-playing' : ''}${track.missing ? ' is-missing' : ''}"
           role="row"
           tabindex="0"
           data-track-id="${escapeHtml(track.id)}"
-          data-track-index="${idx}"
           data-playlist-id="${escapeHtml(playlistId)}"
-          data-context-tracks="${trackIdsJson}"
         >
           <div class="song-row__index">
             <span class="song-row__num">${idx + 1}</span>
@@ -72,6 +70,7 @@ export function renderSongList(
             ${renderArtwork(track.artworkUrl, track.title, { className: 'song-row__art' })}
             <div class="song-row__info">
               <span class="song-row__title truncate">${titleHtml}</span>
+              ${track.missing ? '<span class="song-row__lost">File not found</span>' : ''}
               <span class="song-row__sub-mobile truncate">${artistHtml}</span>
             </div>
           </div>
@@ -97,7 +96,6 @@ export function renderSongList(
               class="icon-btn"
               data-action="open-context"
               data-track-id="${escapeHtml(track.id)}"
-              data-track-index="${idx}"
               data-playlist-id="${escapeHtml(playlistId)}"
               aria-label="More options for ${escapeHtml(track.title)}"
               title="More options"
@@ -111,7 +109,7 @@ export function renderSongList(
     .join('');
 
   return `
-    <div class="song-list" role="table" aria-label="Songs">
+    <div class="song-list" role="table" aria-label="Songs" data-context-tracks="${trackIdsJson}">
       ${
         showHeader
           ? `

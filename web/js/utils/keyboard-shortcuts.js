@@ -7,18 +7,21 @@ export function registerKeyboardShortcuts({
   contextMenu,
   state,
 }) {
-  const isEditableTarget = (target) => {
-    if (!target) return false;
-    const tag = target.tagName;
-    return (
-      tag === 'INPUT' ||
-      tag === 'TEXTAREA' ||
-      tag === 'SELECT' ||
-      target.isContentEditable
-    );
+  // :focus-visible turns on with any key press, so remember how focus really got there.
+  let tabbed = false;
+  document.addEventListener('pointerdown', () => (tabbed = false), true);
+
+  /** Whether the focused control needs this key itself: typing, moving a slider, pressing a button. */
+  const isTaken = (target, key) => {
+    if (target.matches?.('input[type="range"]')) return key.startsWith('Arrow');
+    if (target.matches?.('input, textarea, select') || target.isContentEditable) return true;
+    // Space presses a button reached with Tab. After a mouse click it goes on meaning play or pause.
+    return key === ' ' && tabbed && Boolean(target.closest?.('button, [role="button"]'));
   };
 
   const handler = (e) => {
+    if (e.key === 'Tab') tabbed = true;
+    if (document.querySelector('dialog.modal-card[open]')) return; // a question is waiting
     const mod = e.ctrlKey || e.metaKey;
 
     if (mod && e.key.toLowerCase() === 'k') {
@@ -44,7 +47,7 @@ export function registerKeyboardShortcuts({
       return;
     }
 
-    if (isEditableTarget(e.target)) return;
+    if (isTaken(e.target, e.key)) return;
 
     if (e.code === 'Space') {
       e.preventDefault();

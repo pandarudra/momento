@@ -14,17 +14,15 @@ export function renderPlaylistsPage({ state, library }) {
           <h1 class="display page-title">Playlists</h1>
           <p class="count">${playlists.length} playlist${playlists.length === 1 ? '' : 's'}</p>
         </div>
-        <button type="button" class="btn btn--primary" data-action="create-playlist">
-          ${icon('plus')} <span>Create playlist</span>
-        </button>
+        ${playlists.length > 0 ? `<button type="button" class="btn btn--primary" data-action="create-playlist">${icon('plus')} <span>New playlist</span></button>` : ''}
       </div>
 
       ${
         playlists.length === 0
           ? `
         <div class="empty-state">
-          <p class="secondary">Build custom mixes from your local music collection. Playlists save automatically in your browser.</p>
-          <button type="button" class="btn btn--secondary" data-action="create-playlist">
+          <p class="secondary">No playlists yet. Make one for the gym, the drive or the late nights.</p>
+          <button type="button" class="btn btn--primary" data-action="create-playlist">
             ${icon('plus')} <span>New playlist</span>
           </button>
         </div>
@@ -65,7 +63,7 @@ export function renderPlaylistDetailPage({ state, library, playlistId }) {
   const totalSec = tracks.reduce((s, t) => s + (t.duration || 0), 0);
   const trackIdsJson = escapeHtml(JSON.stringify(tracks.map((t) => t.id)));
   const existingSet = new Set(playlist.trackIds);
-  const availableToAdd = (state.tracks || []).filter((t) => !existingSet.has(t.id));
+  const availableToAdd = (state.tracks || []).filter((t) => !t.missing && !existingSet.has(t.id));
 
   return `
     <div class="page-view animate-view">
@@ -123,7 +121,7 @@ export function renderPlaylistDetailPage({ state, library, playlistId }) {
             ${availableToAdd
               .map(
                 (t) => `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border-subtle);">
+              <div class="add-row">
                 <div style="min-width:0;">
                   <div class="truncate" style="font-size:14px;font-weight:600;">${escapeHtml(t.title)}</div>
                   <div class="truncate muted" style="font-size:12px;">${escapeHtml(t.artist)}</div>

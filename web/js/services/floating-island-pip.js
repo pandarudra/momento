@@ -1,24 +1,6 @@
+import { STORAGE_KEYS } from '../config.js';
+import { storageService } from './storage-service.js';
 import { IslandView } from '../components/island-view.js';
-
-function drawRoundedRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function fitText(ctx, text, maxWidth) {
-  const str = String(text || '');
-  if (ctx.measureText(str).width <= maxWidth) return str;
-  let out = str;
-  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) {
-    out = out.slice(0, -1);
-  }
-  return `${out}…`;
-}
 
 export class FloatingIslandPiP {
   constructor({ player, state, bus }) {
@@ -27,15 +9,11 @@ export class FloatingIslandPiP {
     this.bus = bus;
 
     this.pipWindow = null;
-    this.videoEl = null;
-    this.canvasEl = null;
-    this.ctx = null;
-    this.canvasImg = null;
-    this.canvasImgSrc = '';
-    this.eqTimer = null;
 
     this.tauriIslandOpen = false;
     this.tauriUserDismissed = false;
+    this.openedByItself = false;
+    this.windowClosed = false;
     this.artworkDataCache = new Map();
     this.lastTimeSync = 0;
 
@@ -51,10 +29,6 @@ export class FloatingIslandPiP {
         }
         if (this.pipWindow && !this.pipWindow.closed) {
           this.renderDocumentPiP();
-        }
-        if (this.videoEl && document.pictureInPictureElement === this.videoEl) {
-          this.syncVideoAnimationLoop();
-          this.drawVideoFrame();
         }
       }
     );
@@ -124,6 +98,7 @@ export class FloatingIslandPiP {
       repeat: this.state.get('repeat') || 'off',
       currentTime: overrideTime ?? (this.state.get('currentTime') || 0),
       duration: overrideDuration ?? (this.state.get('duration') || track?.duration || 0),
+      windowClosed: this.windowClosed,
     };
 
     try {
@@ -147,51 +122,63 @@ export class FloatingIslandPiP {
           this.player.seek(payload.seconds);
         } else if (payload.type === 'setMode' && payload.mode) {
           this.state.setState({ islandMode: payload.mode });
+          storageService.setString(STORAGE_KEYS.ISLAND_MODE, payload.mode);
         } else if (payload.type === 'ready') {
           this.syncTauriIslandState();
         } else if (payload.type === 'closed') {
+          if (this.windowClosed) tauri.core.invoke('quit'); // nothing would be left on screen
           this.tauriIslandOpen = false;
+          this.openedByItself = false;
           this.tauriUserDismissed = true;
           this.state.setState({ isFloatingPipOpen: false });
         }
       });
+
+      // Rust keeps the window until the island is up, then hides it. The music never stops.
+      tauri.event.listen('momento://window-closing', async () => {
+        const wasOpen = this.tauriIslandOpen;
+        this.windowClosed = true;
+        if (!(await this.open(false))) return tauri.core.invoke('quit');
+        this.openedByItself = !wasOpen;
+        await tauri.core.invoke('hide_main');
+      });
+      this.state.subscribe(['currentTrackId', 'islandStays'], () => {
+        const { currentTrackId, islandStays } = this.state.getState();
+        tauri.core.invoke('set_stays', { on: Boolean(currentTrackId && islandStays) });
+      });
     }
 
-    // Automatically float the native Dynamic Island when switching away from Momento while playing
-    window.addEventListener('blur', () => {
-      if (this.state.get('isPlaying') && !this.tauriIslandOpen && !this.tauriUserDismissed) {
-        this.open(false);
+    // Step out over other apps while a song plays, and step back in when the window returns.
+    window.addEventListener('blur', async () => {
+      const { isPlaying, autoIsland, isPicking } = this.state.getState();
+      if (isPlaying && autoIsland && !isPicking && !this.tauriIslandOpen && !this.tauriUserDismissed) {
+        this.openedByItself = true;
+        await this.open(false);
+        if (document.hasFocus()) this.close(); // came back while it was opening
       }
     });
 
-    window.addEventListener('focus', () => {
+    const stepBackIn = async () => {
+      this.windowClosed = false;
+      if (this.openedByItself) await this.close();
+      else if (this.tauriIslandOpen) this.syncTauriIslandState();
       this.tauriUserDismissed = false;
-    });
+    };
+    window.addEventListener('focus', stepBackIn);
+    tauri?.event?.listen('momento://window-opened', stepBackIn); // it can open without getting focus
   }
 
   isDocumentPiPSupported() {
     return typeof window !== 'undefined' && 'documentPictureInPicture' in window;
   }
 
-  isVideoPiPSupported() {
-    return (
-      typeof document !== 'undefined' &&
-      document.pictureInPictureEnabled &&
-      typeof HTMLCanvasElement !== 'undefined' &&
-      typeof HTMLCanvasElement.prototype.captureStream === 'function'
-    );
-  }
-
   isSupported() {
-    return this.isTauri() || this.isDocumentPiPSupported() || this.isVideoPiPSupported();
+    return this.isTauri() || this.isDocumentPiPSupported();
   }
 
   isOpen() {
     if (this.isTauri()) return this.tauriIslandOpen;
-    return (
-      Boolean(this.pipWindow && !this.pipWindow.closed) ||
-      Boolean(this.videoEl && document.pictureInPictureElement === this.videoEl)
-    );
+    return Boolean(this.pipWindow && !this.pipWindow.closed);
   }
 
   async toggle() {
@@ -207,7 +194,7 @@ export class FloatingIslandPiP {
     if (this.isTauri()) {
       try {
         const mode = this.state.get('islandMode') || 'compact';
-        await window.__TAURI__.core.invoke('show_island', { mode, reposition });
+        await window.__TAURI__.core.invoke('show_island', { mode, reposition, dpr: devicePixelRatio });
         this.tauriIslandOpen = true;
         this.state.setState({ isFloatingPipOpen: true });
         await this.syncTauriIslandState();
@@ -253,28 +240,13 @@ export class FloatingIslandPiP {
       } catch (err) {
         if (err?.name === 'NotAllowedError') {
           this.bus.emit('toast', {
-            message: 'Click the Float button inside Momento to pop out the Dynamic Island.',
+            message: 'The browser needs a click first. Open the island and choose Pop out.',
           });
           return false;
         }
       }
     }
 
-    if (this.isVideoPiPSupported()) {
-      try {
-        await this.openVideoPiP();
-        return true;
-      } catch {
-        this.bus.emit('toast', {
-          message: 'Floating Picture-in-Picture was blocked by the browser.',
-        });
-        return false;
-      }
-    }
-
-    this.bus.emit('toast', {
-      message: 'Picture-in-Picture is not supported in this browser.',
-    });
     return false;
   }
 
@@ -286,6 +258,7 @@ export class FloatingIslandPiP {
         /* ignore */
       }
       this.tauriIslandOpen = false;
+      this.openedByItself = false;
       this.tauriUserDismissed = true;
       this.state.setState({ isFloatingPipOpen: false });
       return;
@@ -295,14 +268,6 @@ export class FloatingIslandPiP {
       this.pipWindow.close();
       this.pipWindow = null;
     }
-    if (document.pictureInPictureElement) {
-      try {
-        await document.exitPictureInPicture();
-      } catch {
-        /* ignore */
-      }
-    }
-    this.stopVideoAnimationLoop();
     this.state.setState({ isFloatingPipOpen: false });
   }
 
@@ -336,141 +301,5 @@ export class FloatingIslandPiP {
       currentTime: this.state.get('currentTime') || 0,
       duration: this.state.get('duration') || track?.duration || 0,
     });
-  }
-
-  async openVideoPiP() {
-    if (!this.canvasEl) {
-      this.canvasEl = document.createElement('canvas');
-      this.canvasEl.width = 640;
-      this.canvasEl.height = 240;
-      this.ctx = this.canvasEl.getContext('2d');
-    }
-    if (!this.videoEl) {
-      this.videoEl = document.createElement('video');
-      this.videoEl.muted = true;
-      this.videoEl.playsInline = true;
-      this.videoEl.style.position = 'fixed';
-      this.videoEl.style.width = '1px';
-      this.videoEl.style.height = '1px';
-      this.videoEl.style.opacity = '0';
-      this.videoEl.style.pointerEvents = 'none';
-      document.body.appendChild(this.videoEl);
-      this.videoEl.srcObject = this.canvasEl.captureStream(10);
-      this.videoEl.addEventListener('leavepictureinpicture', () => {
-        this.stopVideoAnimationLoop();
-        this.state.setState({ isFloatingPipOpen: false });
-      });
-    }
-
-    this.drawVideoFrame();
-    await this.videoEl.play();
-    await this.videoEl.requestPictureInPicture();
-    this.state.setState({ isFloatingPipOpen: true });
-    this.syncVideoAnimationLoop();
-  }
-
-  syncVideoAnimationLoop() {
-    this.stopVideoAnimationLoop();
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (
-      this.state.get('isPlaying') &&
-      !reduceMotion &&
-      document.pictureInPictureElement === this.videoEl
-    ) {
-      this.eqTimer = setInterval(() => this.drawVideoFrame(), 220);
-    }
-  }
-
-  stopVideoAnimationLoop() {
-    if (this.eqTimer) {
-      clearInterval(this.eqTimer);
-      this.eqTimer = null;
-    }
-  }
-
-  drawVideoFrame() {
-    if (!this.ctx || !this.canvasEl) return;
-    const ctx = this.ctx;
-    const w = this.canvasEl.width;
-    const h = this.canvasEl.height;
-    const track = this.player.getCurrentTrack();
-    const isPlaying = this.state.get('isPlaying');
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--island-accent') || '#ffffff';
-
-    ctx.save();
-    ctx.fillStyle = '#0c0c0f';
-    ctx.fillRect(0, 0, w, h);
-
-    if (track?.artworkUrl && this.canvasImgSrc !== track.artworkUrl) {
-      this.canvasImgSrc = track.artworkUrl;
-      this.canvasImg = new Image();
-      this.canvasImg.onload = () => this.drawVideoFrame();
-      this.canvasImg.src = track.artworkUrl;
-    }
-
-    const hasArt = this.canvasImg && this.canvasImg.complete && this.canvasImg.naturalWidth > 0;
-
-    if (hasArt) {
-      ctx.save();
-      ctx.filter = 'blur(34px) saturate(1.25) brightness(0.42)';
-      ctx.drawImage(this.canvasImg, -40, -180, w + 80, w + 80);
-      ctx.restore();
-    }
-
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, 'rgba(10, 10, 12, 0.35)');
-    grad.addColorStop(0.55, 'rgba(10, 10, 12, 0.58)');
-    grad.addColorStop(1, 'rgba(10, 10, 12, 0.94)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    const artX = 28;
-    const artY = 26;
-    const artSize = 132;
-    ctx.save();
-    drawRoundedRect(ctx, artX, artY, artSize, artSize, 16);
-    ctx.clip();
-    if (hasArt) {
-      ctx.drawImage(this.canvasImg, artX, artY, artSize, artSize);
-    } else {
-      ctx.fillStyle = '#1d1d24';
-      ctx.fillRect(artX, artY, artSize, artSize);
-    }
-    ctx.restore();
-
-    ctx.save();
-    drawRoundedRect(ctx, artX, artY, artSize, artSize, 16);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
-
-    const textX = artX + artSize + 24;
-    const maxTextW = w - textX - 28;
-
-    ctx.fillStyle = accent;
-    ctx.font = '600 12px Archivo, sans-serif';
-    ctx.fillText('Now playing', textX, 50);
-
-    const eqX = w - 46;
-    const t = Date.now() / 160;
-    for (let i = 0; i < 4; i += 1) {
-      const barH = isPlaying ? 5 + Math.abs(Math.sin(t + i * 0.9)) * 12 : 4;
-      ctx.fillStyle = accent;
-      ctx.fillRect(eqX + i * 5, 52 - barH, 3, barH);
-    }
-
-    ctx.fillStyle = '#f4f4f1';
-    ctx.font = '700 28px Archivo, sans-serif';
-    ctx.fillText(fitText(ctx, track?.title || 'Momento', maxTextW), textX, 92);
-
-    ctx.fillStyle = '#b8b8c2';
-    ctx.font = '500 17px Archivo, sans-serif';
-    const sub = track ? `${track.artist}, ${track.album}` : 'Pick a song to start';
-    ctx.fillText(fitText(ctx, sub, maxTextW), textX, 124);
-
-    ctx.restore();
   }
 }

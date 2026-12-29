@@ -161,13 +161,11 @@
 }
 
 .app-shell.is-sidebar-collapsed .nav-item__label,
-.app-shell.is-sidebar-collapsed .nav-item__badge,
-.app-shell.is-sidebar-collapsed .sidebar__btn-label {
+.app-shell.is-sidebar-collapsed .nav-item__badge {
   display: none;
 }
 
-.app-shell.is-sidebar-collapsed .nav-item,
-.app-shell.is-sidebar-collapsed .sidebar__footer-btn {
+.app-shell.is-sidebar-collapsed .nav-item {
   justify-content: center;
   padding: 0;
 }
@@ -207,6 +205,11 @@
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;
+}
+
+/* Settings lives in the sidebar; this copy is for windows too narrow to have one. */
+.topbar .topbar__settings {
+  display: none;
 }
 
 .search-trigger {
@@ -302,4 +305,88 @@
 
 .skip-link:focus {
   top: var(--space-4);
+}
+
+/* Desktop window without a system title bar; see components/window-bar.js */
+.window-bar {
+  position: fixed;
+  top: calc((var(--topbar-height) - 34px) / 2);
+  right: var(--space-3);
+  z-index: calc(var(--z-now-playing) + 1);
+  display: flex;
+  gap: 2px;
+}
+
+.window-bar .icon-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.window-bar svg {
+  width: 16px;
+  height: 16px;
+}
+
+.window-bar__close:hover {
+  color: var(--text-on-accent);
+}
+
+.window-bar__close::before {
+  background: var(--accent);
+}
+
+:root:is([data-frame='linux'], [data-frame='windows']) :is(.topbar, .now-playing__header) {
+  padding-right: 136px;
+}
+
+/* Always leave somewhere to grab the window, however narrow it is. */
+:root[data-frame] .topbar {
+  gap: 72px;
+}
+
+/* The drawer starts below the window's buttons, so its own Close never sits beside theirs. */
+:root[data-frame] .queue-drawer {
+  top: var(--topbar-height);
+  border-top: 1px solid var(--border-subtle);
+  border-top-left-radius: var(--radius-md);
+}
+
+/* macOS draws its buttons over the top-left corner. */
+:root[data-frame='mac'] .sidebar {
+  padding-top: 44px;
+}
+
+:root[data-frame='mac'] .now-playing__header {
+  padding-left: 88px;
+}
+
+@media (max-width: 768px) {
+  :root[data-frame='mac'] .topbar {
+    padding-left: 88px;
+  }
+}
+
+/* Linux gives a bare window square corners and no edge, so draw both. */
+:root[data-frame='linux']:not([data-maximized]) {
+  --window-radius: 12px;
+}
+
+:root[data-frame='linux'] body {
+  background: none;
+  clip-path: inset(0 round var(--window-radius, 0px));
+}
+
+:root[data-frame='linux']:not([data-maximized]) body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--window-radius);
+  pointer-events: none;
+}
+
+:root[data-frame='linux'] .search-overlay,
+:root[data-frame='linux'] .modal-card::backdrop {
+  border-radius: var(--window-radius, 0px);
 }

@@ -1,31 +1,49 @@
-use serde_json::{json, Value};
-use std::fs::{self, File};
+mod library;
+
+use library::{Library, LibraryView, Nudge, Summary};
+use serde_json::Value;
+use std::collections::hash_map::RandomState;
+use std::fs::File;
+use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::UNIX_EPOCH;
+use std::time::Duration;
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Position, Size,
-    State, WindowEvent,
+    AppHandle, DragDropEvent, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition,
+    Position, Size, State, WebviewWindow, WindowEvent,
 };
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
-struct MediaServerState {
-    port: u16,
-    storage_dir: PathBuf,
+struct Momento {
+    library: Arc<Library>,
+    /// Where songs are played from: `http://127.0.0.1:<port>/<secret>/<song id>`.
+    media: String,
+    nudge: Mutex<Sender<Nudge>>,
+    /// Closing the window leaves the island behind instead of quitting.
+    stays: AtomicBool,
+}
+
+impl Momento {
+    fn nudge(&self, what: Nudge) {
+        let _ = self.nudge.lock().unwrap().send(what);
+    }
 }
 
 fn dimensions_for_mode(mode: &str) -> (f64, f64) {
     match mode {
-        // Pill size from web/css/playback.css plus room for its shadow and spring overshoot.
-        "minimal" => (240.0, 76.0),
-        "expanded" => (456.0, 268.0),
-        _ => (456.0, 96.0),
+        // Pill size from web/css/playback.css plus room for its spring overshoot.
+        "minimal" => (240.0, 52.0),
+        "expanded" => (456.0, 256.0),
+        _ => (456.0, 72.0),
     }
 }
 
-fn position_island_top_center(win: &tauri::WebviewWindow, logical_w: f64) {
+fn position_island_top_center(win: &WebviewWindow, logical_w: f64) {
     if let Ok(Some(monitor)) = win.primary_monitor() {
         let scale = monitor.scale_factor();
         let mon_pos = monitor.position();
@@ -39,254 +57,39 @@ fn position_island_top_center(win: &tauri::WebviewWindow, logical_w: f64) {
     }
 }
 
-fn resolve_storage_dir(app: &AppHandle) -> PathBuf {
-    if let Ok(env_dir) = std::env::var("MOMENTO_STORAGE_DIR") {
-        let p = PathBuf::from(env_dir);
-        let _ = fs::create_dir_all(&p);
-        return p;
+/// Where versions before the library database kept songs. They are linked in place, once.
+fn legacy_folders(app: &AppHandle) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = app.path().app_data_dir().map(|d| d.join("storage")).into_iter().collect();
+    if cfg!(debug_assertions) {
+        folders.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../storage")));
     }
-
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            candidates.push(parent.to_path_buf());
-        }
-    }
-
-    for start in candidates {
-        let mut cur = Some(start.as_path());
-        for _ in 0..5 {
-            if let Some(dir) = cur {
-                let st = dir.join("storage");
-                if st.is_dir() && (dir.join("web").is_dir() || dir.join("src-tauri").is_dir()) {
-                    return st;
-                }
-                cur = dir.parent();
-            }
-        }
-    }
-
-    let fallback = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("storage");
-    let _ = fs::create_dir_all(&fallback);
-    fallback
+    folders.into_iter().filter_map(|f| f.canonicalize().ok()).collect()
 }
 
-fn sanitize_filename(name: &str) -> String {
-    let base = name.replace(['/', '\\', '\0'], "_").replace("..", "_");
-    let trimmed = base.trim();
-    if trimmed.is_empty() {
-        "track.mp3".to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn is_audio_filename(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".opus", ".webm"]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
-}
-
-fn slug_id(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut prev_dash = false;
-    for ch in input.to_ascii_lowercase().chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch);
-            prev_dash = false;
-        } else if !prev_dash {
-            out.push('-');
-            prev_dash = true;
-        }
-    }
-    out.trim_matches('-').to_string()
-}
-
-fn track_json_from_storage(storage_dir: &Path, full_path: &Path) -> Option<Value> {
-    let rel = full_path.strip_prefix(storage_dir).ok()?;
-    let rel_str = rel.to_string_lossy().replace('\\', "/");
-    let filename = full_path.file_name()?.to_string_lossy().into_owned();
-    let folder = rel
-        .parent()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    let id_base = rel_str
-        .rsplit_once('.')
-        .map(|(stem, _)| stem)
-        .unwrap_or(&rel_str);
-    let added_at = full_path
-        .metadata()
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-
-    Some(json!({
-        "id": slug_id(id_base),
-        "path": format!("../storage/{rel_str}"),
-        "storagePath": format!("storage/{rel_str}"),
-        "filename": filename,
-        "folder": folder,
-        "addedAt": added_at
-    }))
-}
-
-fn walk_storage_tracks(root: &Path, dir: &Path, out: &mut Vec<Value>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        if path.is_dir() {
-            walk_storage_tracks(root, &path, out);
-        } else if path.is_file() && is_audio_filename(&name) {
-            if let Some(item) = track_json_from_storage(root, &path) {
-                out.push(item);
-            }
-        }
-    }
-}
-
-fn scan_storage_tracks(storage_dir: &Path) -> Vec<Value> {
-    let mut items = Vec::new();
-    walk_storage_tracks(storage_dir, storage_dir, &mut items);
-    items.sort_by(|a, b| {
-        let fa = a.get("filename").and_then(|v| v.as_str()).unwrap_or("");
-        let fb = b.get("filename").and_then(|v| v.as_str()).unwrap_or("");
-        fa.cmp(fb)
-    });
-    items
-}
-
-fn sync_repo_manifest(storage_dir: &Path, tracks: &[Value]) {
-    let Some(repo_root) = storage_dir.parent() else {
-        return;
-    };
-    let manifest_path = repo_root.join("web").join("data").join("library-manifest.json");
-    if !manifest_path.exists() {
-        return;
-    }
-    let clean_tracks: Vec<Value> = tracks
-        .iter()
-        .map(|t| {
-            json!({
-                "id": t["id"],
-                "path": t["path"],
-                "filename": t["filename"],
-                "folder": t["folder"],
-                "addedAt": t["addedAt"]
-            })
-        })
+/// Everywhere a song could have been moved to: the home folder, then other drives.
+fn search_roots(app: &AppHandle) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = [app.path().audio_dir(), app.path().download_dir(), app.path().home_dir()]
+        .into_iter()
+        .flatten()
         .collect();
-    let ts_ms = std::time::SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let payload = json!({
-        "generatedAt": ts_ms,
-        "source": "../storage",
-        "tracks": clean_tracks
-    });
-    if let Ok(serialized) = serde_json::to_string_pretty(&payload) {
-        let _ = fs::write(manifest_path, format!("{serialized}\n"));
-    }
-}
-
-fn move_file_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
-    fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
-    let name = src
-        .file_name()
-        .map(|n| sanitize_filename(&n.to_string_lossy()))
-        .ok_or_else(|| "Invalid source filename".to_string())?;
-    let dest = dest_dir.join(&name);
-
-    if let (Ok(c_src), Ok(c_dest)) = (fs::canonicalize(src), fs::canonicalize(&dest)) {
-        if c_src == c_dest {
-            return Ok(dest);
-        }
-    }
-
-    match fs::rename(src, &dest) {
-        Ok(()) => Ok(dest),
-        Err(_) => {
-            fs::copy(src, &dest).map_err(|e| format!("Failed to copy {}: {e}", src.display()))?;
-            fs::remove_file(src)
-                .map_err(|e| format!("Copied but failed to remove {}: {e}", src.display()))?;
-            Ok(dest)
-        }
-    }
-}
-
-fn move_folder_audio_recursive(src_dir: &Path, dest_dir: &Path, moved: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = fs::read_dir(src_dir).map_err(|e| e.to_string())?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        if path.is_dir() {
-            let sub_dest = dest_dir.join(sanitize_filename(&name));
-            move_folder_audio_recursive(&path, &sub_dest, moved)?;
-            let _ = fs::remove_dir(&path);
-        } else if path.is_file() && is_audio_filename(&name) {
-            let dest = move_file_into_dir(&path, dest_dir)?;
-            moved.push(dest);
-        }
-    }
-    Ok(())
-}
-
-fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
-            if let Ok(val) = u8::from_str_radix(hex, 16) {
-                out.push(val);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn mime_for_path(path: &str, fallback: &str) -> &'static str {
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".mp3") {
-        "audio/mpeg"
-    } else if lower.ends_with(".wav") {
-        "audio/wav"
-    } else if lower.ends_with(".ogg") || lower.ends_with(".opus") {
-        "audio/ogg"
-    } else if lower.ends_with(".flac") {
-        "audio/flac"
-    } else if lower.ends_with(".m4a") || lower.ends_with(".aac") {
-        "audio/mp4"
-    } else if lower.ends_with(".webm") {
-        "audio/webm"
-    } else if fallback.starts_with("audio/") {
-        "audio/mpeg"
+    if cfg!(windows) {
+        roots.extend((b'D'..=b'Z').map(|c| PathBuf::from(format!("{}:\\", c as char))));
     } else {
-        "application/octet-stream"
+        roots.extend(["/media", "/run/media", "/mnt", "/Volumes"].map(PathBuf::from));
+    }
+    roots.retain(|r| r.is_dir());
+    roots
+}
+
+fn mime_for_path(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "m4a" | "aac" => "audio/mp4",
+        "webm" => "audio/webm",
+        _ => "application/octet-stream",
     }
 }
 
@@ -314,35 +117,6 @@ fn parse_range_header(range_val: &str, total_len: usize) -> Option<(usize, usize
         return None;
     }
     Some((start, end))
-}
-
-fn send_slice_response(
-    stream: &mut TcpStream,
-    method: &str,
-    content_type: &str,
-    range_header: Option<String>,
-    bytes: &[u8],
-) {
-    let total_len = bytes.len();
-    if let Some(range_val) = range_header {
-        if let Some((start, end)) = parse_range_header(&range_val, total_len) {
-            let chunk_len = end - start + 1;
-            let header = format!(
-                "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nContent-Length: {chunk_len}\r\nContent-Range: bytes {start}-{end}/{total_len}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
-            );
-            if stream.write_all(header.as_bytes()).is_ok() && method == "GET" {
-                let _ = stream.write_all(&bytes[start..=end]);
-            }
-            return;
-        }
-    }
-
-    let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {total_len}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
-    );
-    if stream.write_all(header.as_bytes()).is_ok() && method == "GET" {
-        let _ = stream.write_all(bytes);
-    }
 }
 
 fn send_file_response(
@@ -398,7 +172,7 @@ fn send_file_response(
     }
 }
 
-fn handle_media_connection(mut stream: TcpStream, app: &AppHandle, storage_dir: &Path) {
+fn handle_media_connection(mut stream: TcpStream, secret: &str, library: &Library) {
     let _ = stream.set_nodelay(true);
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
@@ -442,190 +216,169 @@ fn handle_media_connection(mut stream: TcpStream, app: &AppHandle, storage_dir: 
         return;
     }
 
-    let path_only = raw_target.split('?').next().unwrap_or("/");
-    let decoded = percent_decode(path_only);
-    let clean_path = decoded.trim_start_matches('/').trim_start_matches("./");
-
-    if clean_path.contains("..") || !clean_path.starts_with("storage/") {
-        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
-        return;
-    }
-
-    if let Some(rel) = clean_path.strip_prefix("storage/") {
-        let disk_path = storage_dir.join(rel);
-        if disk_path.is_file() {
-            if let Ok(file) = File::open(&disk_path) {
-                let mime = mime_for_path(clean_path, "audio/mpeg");
-                send_file_response(&mut stream, method, mime, range_header, file);
-                return;
-            }
-        }
-    }
-
-    let asset = match app.asset_resolver().get(clean_path.to_string()) {
-        Some(a) => a,
+    // Only songs in the library are served, and only to someone who knows this launch's secret, so
+    // other programs and web pages cannot read files through this port.
+    let target = raw_target.split('?').next().unwrap_or("/");
+    let song = target
+        .trim_start_matches('/')
+        .split_once('/')
+        .filter(|(given, _)| *given == secret)
+        .and_then(|(_, id)| library.path_of(id));
+    match song.and_then(|path| Some((File::open(&path).ok()?, mime_for_path(&path)))) {
+        Some((file, mime)) => send_file_response(&mut stream, method, mime, range_header, file),
         None => {
             let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
-            return;
         }
-    };
-
-    let content_type = mime_for_path(clean_path, &asset.mime_type);
-    send_slice_response(&mut stream, method, content_type, range_header, &asset.bytes);
+    }
 }
 
-fn spawn_media_server(app: AppHandle, storage_dir: PathBuf) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind local media server");
-    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+/// 128 bits from the operating system's randomness, by way of the standard library's hash seeds.
+fn random_secret() -> String {
+    (0..2).map(|_| format!("{:016x}", RandomState::new().build_hasher().finish())).collect()
+}
 
+fn spawn_media_server(library: Arc<Library>) -> std::io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let secret = random_secret();
+    let base = format!("http://{}/{secret}", listener.local_addr()?);
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let app_clone = app.clone();
-            let dir_clone = storage_dir.clone();
-            thread::spawn(move || {
-                handle_media_connection(stream, &app_clone, &dir_clone);
-            });
+            let (library, secret) = (library.clone(), secret.clone());
+            thread::spawn(move || handle_media_connection(stream, &secret, &library));
         }
     });
+    Ok(base)
+}
 
-    port
+#[derive(serde::Serialize)]
+struct LibraryReply {
+    media: String,
+    #[serde(flatten)]
+    library: LibraryView,
 }
 
 #[tauri::command]
-fn get_media_base_url(state: State<'_, MediaServerState>) -> String {
-    format!("http://127.0.0.1:{}", state.port)
+fn get_library(state: State<'_, Momento>) -> LibraryReply {
+    LibraryReply { media: state.media.clone(), library: state.library.view() }
 }
 
-#[tauri::command]
-fn list_storage_tracks(state: State<'_, MediaServerState>) -> Vec<Value> {
-    scan_storage_tracks(&state.storage_dir)
+/// Runs slow work (dialogs, reading disks) away from the window's thread.
+async fn aside<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-fn save_to_storage(state: State<'_, MediaServerState>, filename: String, bytes: Vec<u8>) -> Result<Value, String> {
-    let safe_name = sanitize_filename(&filename);
-    if !is_audio_filename(&safe_name) {
-        return Err("Unsupported audio file format".to_string());
+fn dialog(caller: &WebviewWindow, title: &str) -> FileDialogBuilder<tauri::Wry> {
+    let dialog = caller.dialog().file().set_parent(caller).set_title(title);
+    match caller.path().audio_dir() {
+        Ok(music) if music.is_dir() => dialog.set_directory(music),
+        _ => dialog,
     }
-    fs::create_dir_all(&state.storage_dir).map_err(|e| e.to_string())?;
-    let target = state.storage_dir.join(&safe_name);
-    fs::write(&target, &bytes).map_err(|e| e.to_string())?;
-
-    let all = scan_storage_tracks(&state.storage_dir);
-    sync_repo_manifest(&state.storage_dir, &all);
-
-    track_json_from_storage(&state.storage_dir, &target)
-        .ok_or_else(|| "Failed to index saved track".to_string())
 }
 
-#[tauri::command]
-async fn pick_and_move_music_files(
-    app: AppHandle,
-    state: State<'_, MediaServerState>,
-) -> Result<Vec<Value>, String> {
-    let storage_dir = state.storage_dir.clone();
-    let app_for_dialog = app.clone();
+fn song_dialog(caller: &WebviewWindow, title: &str) -> FileDialogBuilder<tauri::Wry> {
+    dialog(caller, title).add_filter("Songs", &library::EXTENSIONS)
+}
 
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_for_dialog
-            .dialog()
-            .file()
-            .add_filter(
-                "Audio Files",
-                &["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "webm"],
-            )
-            .blocking_pick_files()
+/// Links whatever the person picks. `None` means they closed the dialog.
+#[tauri::command]
+async fn add_music(caller: WebviewWindow, state: State<'_, Momento>, folder: bool) -> Result<Option<Summary>, String> {
+    let library = state.library.clone();
+    let summary = aside(move || {
+        let picked = if folder {
+            dialog(&caller, "Add a music folder").blocking_pick_folders()
+        } else {
+            song_dialog(&caller, "Add songs").blocking_pick_files()
+        };
+        let Some(picked) = picked else { return Ok(None) };
+        library.add(picked.into_iter().filter_map(|p| p.into_path().ok()).collect()).map(Some)
     })
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let Some(paths) = picked else {
-        return Ok(Vec::new());
-    };
-
-    let mut moved_tracks = Vec::new();
-    for fp in paths {
-        let Ok(src) = fp.into_path() else { continue };
-        let name = src
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if !is_audio_filename(&name) {
-            continue;
-        }
-        let dest = move_file_into_dir(&src, &storage_dir)?;
-        if let Some(item) = track_json_from_storage(&storage_dir, &dest) {
-            moved_tracks.push(item);
-        }
-    }
-
-    if !moved_tracks.is_empty() {
-        let all = scan_storage_tracks(&storage_dir);
-        sync_repo_manifest(&storage_dir, &all);
-    }
-
-    Ok(moved_tracks)
+    .await?;
+    state.nudge(Nudge::Look); // so the new places are watched
+    Ok(summary)
 }
 
+/// Lets the person point at a song that could not be found. Returns false if they closed the dialog.
 #[tauri::command]
-async fn pick_and_move_music_folder(
-    app: AppHandle,
-    state: State<'_, MediaServerState>,
-) -> Result<Vec<Value>, String> {
-    let storage_dir = state.storage_dir.clone();
-    let app_for_dialog = app.clone();
-
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_for_dialog.dialog().file().blocking_pick_folder()
+async fn locate_song(caller: WebviewWindow, state: State<'_, Momento>, id: String) -> Result<bool, String> {
+    let library = state.library.clone();
+    let done = aside(move || {
+        let picked = song_dialog(&caller, "Find this song").blocking_pick_file().and_then(|p| p.into_path().ok());
+        picked.map_or(Ok(false), |path| library.locate(&id, path).map(|_| true))
     })
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let Some(fp) = picked else {
-        return Ok(Vec::new());
-    };
-    let src_dir = fp.into_path().map_err(|e| e.to_string())?;
-    if !src_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-
-    // If user selected storage/ itself, just re-scan cleanly
-    if let (Ok(c_src), Ok(c_st)) = (fs::canonicalize(&src_dir), fs::canonicalize(&storage_dir)) {
-        if c_src == c_st {
-            return Ok(scan_storage_tracks(&storage_dir));
-        }
-    }
-
-    let folder_name = src_dir
-        .file_name()
-        .map(|n| sanitize_filename(&n.to_string_lossy()))
-        .unwrap_or_else(|| "Imported".to_string());
-    let dest_dir = storage_dir.join(folder_name);
-
-    let mut moved_paths = Vec::new();
-    move_folder_audio_recursive(&src_dir, &dest_dir, &mut moved_paths)?;
-    let _ = fs::remove_dir(&src_dir);
-
-    let moved_tracks: Vec<Value> = moved_paths
-        .iter()
-        .filter_map(|p| track_json_from_storage(&storage_dir, p))
-        .collect();
-
-    if !moved_tracks.is_empty() {
-        let all = scan_storage_tracks(&storage_dir);
-        sync_repo_manifest(&storage_dir, &all);
-    }
-
-    Ok(moved_tracks)
+    .await?;
+    state.nudge(Nudge::Look);
+    Ok(done)
 }
 
 #[tauri::command]
-fn show_island(app: AppHandle, mode: Option<String>, reposition: Option<bool>) -> Result<(), String> {
+async fn remove_song(state: State<'_, Momento>, id: String) -> Result<(), String> {
+    let library = state.library.clone();
+    aside(move || library.remove_track(&id)).await
+}
+
+#[tauri::command]
+async fn remove_folder(state: State<'_, Momento>, path: String) -> Result<(), String> {
+    let library = state.library.clone();
+    aside(move || library.remove_folder(&path)).await?;
+    state.nudge(Nudge::Look);
+    Ok(())
+}
+
+/// Checks every link now and searches again for lost songs. Ends with a `library-changed` event.
+#[tauri::command]
+fn check_library(state: State<'_, Momento>) {
+    state.nudge(Nudge::Search);
+}
+
+/// Opens the file manager at a song or linked folder. Takes only things that are in the library.
+#[tauri::command]
+fn show_in_folder(state: State<'_, Momento>, id: Option<String>, folder: Option<String>) -> Result<(), String> {
+    let path = match (id, folder) {
+        (Some(id), _) => state.library.path_of(&id),
+        (_, Some(folder)) if state.library.has_folder(&folder) => Some(PathBuf::from(folder)),
+        _ => None,
+    };
+    let path = path.filter(|p| p.exists()).ok_or("That is not where it used to be.")?;
+    let mut command;
+    if cfg!(target_os = "windows") {
+        command = std::process::Command::new("explorer");
+        if path.is_file() {
+            command.arg("/select,");
+        }
+        command.arg(&path);
+    } else if cfg!(target_os = "macos") {
+        command = std::process::Command::new("open");
+        if path.is_file() {
+            command.arg("-R");
+        }
+        command.arg(&path);
+    } else {
+        // There is no common way to select a file on Linux, so open the folder it is in.
+        command = std::process::Command::new("xdg-open");
+        command.arg(if path.is_file() { path.parent().unwrap_or(&path) } else { &path });
+    }
+    let mut child = command.spawn().map_err(|e| format!("Could not open the file manager: {e}"))?;
+    thread::spawn(move || child.wait());
+    Ok(())
+}
+
+#[tauri::command]
+fn show_island(
+    app: AppHandle,
+    caller: WebviewWindow,
+    mode: Option<String>,
+    reposition: Option<bool>,
+    dpr: Option<f64>,
+) -> Result<(), String> {
     let win = app
         .get_webview_window("island")
         .ok_or_else(|| "Island window not found".to_string())?;
     let m = mode.as_deref().unwrap_or("compact");
     let (w, h) = dimensions_for_mode(m);
+    // The desktop's text-size setting zooms the page but not the window. The caller's
+    // devicePixelRatio includes that zoom and the window's own scale does not.
+    let zoom = (dpr.unwrap_or(1.0) / caller.scale_factor().unwrap_or(1.0)).clamp(0.5, 4.0);
+    let (w, h) = ((w * zoom).ceil(), (h * zoom).ceil());
 
     let size = Size::Logical(LogicalSize::new(w, h));
     let _ = win.set_min_size::<Size>(None);
@@ -658,11 +411,44 @@ fn hide_island(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn focus_main(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("main") {
+        // GNOME ignores requests to restore a minimized window, so put it up afresh instead.
+        if cfg!(target_os = "linux") && win.is_minimized().unwrap_or(false) {
+            let _ = win.hide();
+        }
+        let was_closed = !win.is_visible().unwrap_or(true);
         let _ = win.unminimize();
         let _ = win.show();
+        let _ = app.emit_to("main", "momento://window-opened", ());
         win.set_focus().map_err(|e| e.to_string())?;
+        if was_closed && cfg!(target_os = "linux") {
+            // GNOME ignores the first request while the window is still being put on screen.
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(250));
+                let _ = win.set_focus();
+            });
+        }
     }
     Ok(())
+}
+
+#[tauri::command]
+fn set_stays(state: State<Momento>, on: bool) {
+    state.stays.store(on, Ordering::Relaxed);
+}
+
+/// The island is up, so the window can go.
+#[tauri::command]
+fn hide_main(app: AppHandle, state: State<Momento>) -> Result<(), String> {
+    state.stays.store(true, Ordering::Relaxed);
+    match app.get_webview_window("main") {
+        Some(win) => win.hide().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -687,32 +473,100 @@ pub fn run() {
     }
 
     tauri::Builder::default()
+        // Must be first. A second launch brings the first window forward instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            let _ = focus_main(app.clone());
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let storage_dir = resolve_storage_dir(app.handle());
-            let port = spawn_media_server(app.handle().clone(), storage_dir.clone());
-            app.manage(MediaServerState { port, storage_dir });
+            let handle = app.handle().clone();
+            let file = app.path().app_data_dir()?.join("library.json");
+            let library = Arc::new(Library::open(file, search_roots(&handle), legacy_folders(&handle)));
+            let media = spawn_media_server(library.clone())?;
+            let nudge = library::keep_in_step(library.clone(), move || {
+                let _ = handle.emit_to("main", "momento://library-changed", ());
+            });
+            let _ = nudge.send(Nudge::Look); // catch up with moves made while the app was closed
+            app.manage(Momento { library, media, nudge: Mutex::new(nudge), stays: AtomicBool::new(false) });
+
+            // The page draws its own title bar (web/js/components/window-bar.js). macOS keeps its
+            // native buttons over the page, set in tauri.conf.json.
+            let config = app.config().app.windows.iter().find(|w| w.label == "main").expect("main window config");
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+            #[cfg(not(target_os = "macos"))]
+            let window = window.decorations(false);
+            #[cfg(target_os = "linux")]
+            let window = window.transparent(true); // for the rounded corners
+            window.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_media_base_url,
-            list_storage_tracks,
-            save_to_storage,
-            pick_and_move_music_files,
-            pick_and_move_music_folder,
+            get_library,
+            add_music,
+            locate_song,
+            remove_song,
+            remove_folder,
+            check_library,
+            show_in_folder,
             show_island,
             hide_island,
             focus_main,
+            set_stays,
+            hide_main,
+            quit,
             sync_island_state,
             island_action
         ])
         .on_window_event(|window, event| {
-            if window.label() == "main" {
-                if let WindowEvent::CloseRequested { .. } = event {
-                    window.app_handle().exit(0);
+            let app = window.app_handle().clone();
+            if window.label() != "main" {
+                // Alt+F4 would destroy the island for good. Treat it as its Hide button.
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    let _ = island_action(app, serde_json::json!({ "type": "closed" }));
                 }
+                return;
+            }
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    // Cleared here and set again by hide_main, so if the page is stuck a second
+                    // click still quits.
+                    let stays = app.try_state::<Momento>().is_some_and(|s| s.stays.swap(false, Ordering::Relaxed));
+                    if stays && app.emit_to("main", "momento://window-closing", ()).is_ok() {
+                        api.prevent_close();
+                    } else {
+                        app.exit(0);
+                    }
+                }
+                WindowEvent::Focused(true) => {
+                    if let Some(state) = app.try_state::<Momento>() {
+                        state.nudge(Nudge::Look);
+                    }
+                }
+                // The webview never sees dropped files, only the window does.
+                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                    let paths = paths.clone();
+                    thread::spawn(move || {
+                        let state = app.state::<Momento>();
+                        let reply = match state.library.add(paths) {
+                            Ok(summary) => serde_json::json!(summary),
+                            Err(message) => serde_json::json!({ "error": message }),
+                        };
+                        let _ = app.emit_to("main", "momento://music-dropped", reply);
+                        state.nudge(Nudge::Look);
+                    });
+                }
+                _ => {}
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Momento desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while running Momento desktop application")
+        .run(|_app, _event| {
+            // Clicking the Dock icon brings a closed window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                let _ = focus_main(_app.clone());
+            }
+        });
 }

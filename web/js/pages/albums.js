@@ -15,7 +15,7 @@ export function renderAlbumsPage({ state, library }) {
       </div>
       ${
         albums.length === 0
-          ? `<div class="empty-state"><p class="secondary">No albums found in your local library.</p></div>`
+          ? `<div class="empty-state"><p class="secondary">No albums yet. They appear once you add music.</p></div>`
           : `
         <div class="card-grid">
           ${albums

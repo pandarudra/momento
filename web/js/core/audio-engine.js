@@ -32,12 +32,12 @@ export class AudioEngine {
       const code = this.audio.error?.code || 0;
       const reason =
         code === 4
-          ? 'Audio source format or URL not supported.'
+          ? 'The file could not be opened, or its format is not supported here.'
           : code === 2
-            ? 'Network error loading audio.'
+            ? 'Reading the file was interrupted.'
             : code === 3
-              ? 'Audio decoding failed.'
-              : 'Audio source could not be played.';
+              ? 'The file looks damaged.'
+              : 'Something went wrong with the file.';
       this.emit('error', { code, message: reason });
     });
   }
@@ -73,6 +73,12 @@ export class AudioEngine {
         this.audio.addEventListener('loadedmetadata', applySeek, { once: true });
       }
     }
+  }
+
+  unload() {
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
   }
 
   async play() {

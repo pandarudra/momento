@@ -26,7 +26,7 @@ const view = new IslandView(document.getElementById('island-root'), {
     { id: 'hide', label: 'Hide island' },
   ],
   onResize: async (mode) => {
-    await invoke('show_island', { mode, reposition: false });
+    await invoke('show_island', { mode, reposition: false, dpr: devicePixelRatio });
     await nextFrame();
   },
   onDrag: () => tauri?.window?.getCurrentWindow().startDragging(),
@@ -34,11 +34,12 @@ const view = new IslandView(document.getElementById('island-root'), {
 
 tauri?.event?.listen('momento://island-state', ({ payload }) => {
   if (!payload) return;
-  const { theme, artHue, artChroma, artworkDataUrl, currentTime, duration, ...rest } = payload;
+  const { theme, artHue, artChroma, artworkDataUrl, currentTime, duration, windowClosed, ...rest } = payload;
   const root = document.documentElement;
   root.dataset.theme = theme || DEFAULT_THEME;
   root.style.setProperty('--art-h', artHue ?? 250);
   root.style.setProperty('--art-c', artChroma ?? 1);
+  view.$('[data-act=hide]').textContent = windowClosed ? 'Quit Momento' : 'Hide island';
   view.update({ ...rest, art: artworkDataUrl || '', currentTime, duration });
 });
 

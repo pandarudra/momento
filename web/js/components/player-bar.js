@@ -5,7 +5,7 @@ import { renderScrubber, setScrubber } from '../utils/scrubber.js';
 import { renderArtwork } from './artwork.js';
 
 export class PlayerBar {
-  constructor({ player, library, state, bus, onOpenNowPlaying, onToggleQueue, onMinimizeToIsland, onFloatWindow }) {
+  constructor({ player, library, state, bus, onOpenNowPlaying, onToggleQueue, onMinimizeToIsland }) {
     this.player = player;
     this.library = library;
     this.state = state;
@@ -13,7 +13,6 @@ export class PlayerBar {
     this.onOpenNowPlaying = onOpenNowPlaying;
     this.onToggleQueue = onToggleQueue;
     this.onMinimizeToIsland = onMinimizeToIsland;
-    this.onFloatWindow = onFloatWindow;
     this.el = document.createElement('footer');
     this.el.className = 'player-bar';
     this.el.setAttribute('aria-label', 'Playback controls');
@@ -34,7 +33,7 @@ export class PlayerBar {
     );
 
     this.state.subscribe(
-      ['isPlaying', 'volume', 'muted', 'shuffle', 'repeat', 'favorites', 'isQueueOpen', 'isFloatingPipOpen'],
+      ['isPlaying', 'volume', 'muted', 'shuffle', 'repeat', 'favorites', 'isQueueOpen'],
       () => this.syncControlsInPlace()
     );
 
@@ -64,8 +63,6 @@ export class PlayerBar {
         this.onToggleQueue();
       } else if (action === 'minimize-island') {
         this.onMinimizeToIsland();
-      } else if (action === 'float-window' && this.onFloatWindow) {
-        this.onFloatWindow();
       }
     });
 
@@ -143,9 +140,6 @@ export class PlayerBar {
     const queueBtn = this.el.querySelector('[data-pb="queue"]');
     if (queueBtn) queueBtn.classList.toggle('is-active', Boolean(this.state.get('isQueueOpen')));
 
-    this.el.querySelectorAll('[data-pb="float-window"]').forEach((btn) => {
-      btn.classList.toggle('is-active', Boolean(this.state.get('isFloatingPipOpen')));
-    });
   }
 
   updateProgressDom(currentTime, duration) {
@@ -175,8 +169,9 @@ export class PlayerBar {
 
     this.el.innerHTML = `
       <div class="player-bar__track">
-        <button type="button" class="player-bar__art-btn" data-pb="now-playing" aria-label="Open Now Playing">
+        <button type="button" class="player-bar__art-btn" data-pb="now-playing" aria-label="Open Now Playing" title="Open Now Playing">
           ${renderArtwork(track?.artworkUrl || '', track?.title)}
+          <span class="player-bar__art-hint" aria-hidden="true">${icon('arrowUp')}</span>
         </button>
         <div class="player-bar__meta">
           <button type="button" class="player-bar__title truncate" data-pb="now-playing">
@@ -232,15 +227,6 @@ export class PlayerBar {
       <div class="player-bar__right">
         <button
           type="button"
-          class="icon-btn${this.state.get('isFloatingPipOpen') ? ' is-active' : ''}"
-          data-pb="float-window"
-          aria-label="Pop out above other windows"
-          title="Pop out above other windows"
-        >
-          ${icon('pip')}
-        </button>
-        <button
-          type="button"
           class="icon-btn"
           data-pb="minimize-island"
           aria-label="Shrink to Dynamic Island"
@@ -263,22 +249,10 @@ export class PlayerBar {
           </button>
           ${renderScrubber({ value: displayVol, max: 1, step: 0.02, label: 'Volume', attrs: 'data-pb-volume' })}
         </div>
-        <button
-          type="button"
-          class="icon-btn"
-          data-pb="now-playing"
-          aria-label="Open full-screen Now Playing"
-          title="Now Playing"
-        >
-          ${icon('expand')}
-        </button>
       </div>
 
       <div class="player-bar__mobile-actions">
-        <button type="button" class="icon-btn${this.state.get('isFloatingPipOpen') ? ' is-active' : ''}" data-pb="float-window" aria-label="Float Dynamic Island">
-          ${icon('pip')}
-        </button>
-        <button type="button" class="icon-btn" data-pb="minimize-island" aria-label="Dynamic Island mini-player">
+        <button type="button" class="icon-btn" data-pb="minimize-island" aria-label="Shrink to Dynamic Island">
           ${icon('island')}
         </button>
         <button type="button" class="icon-btn icon-btn--play" data-pb="play" aria-label="${isPlaying ? 'Pause' : 'Play'}">

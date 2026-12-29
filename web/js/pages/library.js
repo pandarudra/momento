@@ -14,7 +14,16 @@ export function sortTracks(tracks, sortBy, sortDir) {
   });
 }
 
-export function renderLibraryPage({ state, tracks, title, subtitle, emptyMessage }) {
+/** `ordered` keeps the tracks in the order given and hides sorting, for lists where order is the point. */
+export function renderLibraryPage({ state, tracks, title, emptyHtml, ordered = false }) {
+  if (tracks.length === 0) {
+    return `
+      <div class="page-view animate-view">
+        <h1 class="display page-title">${escapeHtml(title)}</h1>
+        <div class="empty-state">${emptyHtml}</div>
+      </div>`;
+  }
+
   const filter = (state.libraryFilter || '').trim().toLowerCase();
   const sortBy = state.sortBy || 'title';
   const sortDir = state.sortDir || 'asc';
@@ -29,14 +38,14 @@ export function renderLibraryPage({ state, tracks, title, subtitle, emptyMessage
       )
     : tracks;
 
-  const sorted = sortTracks(filtered, sortBy, sortDir);
+  const sorted = ordered ? filtered : sortTracks(filtered, sortBy, sortDir);
 
   return `
     <div class="page-view animate-view">
       <div class="section-header" style="align-items:flex-end;flex-wrap:wrap;">
         <div>
           <h1 class="display page-title">${escapeHtml(title)}</h1>
-          <p class="count">${escapeHtml(subtitle)}</p>
+          <p class="count">${tracks.length} song${tracks.length === 1 ? '' : 's'}</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${
@@ -59,6 +68,7 @@ export function renderLibraryPage({ state, tracks, title, subtitle, emptyMessage
           <input
             type="search"
             class="input-field"
+            id="library-filter"
             data-library-filter
             value="${escapeHtml(state.libraryFilter || '')}"
             placeholder="Filter songs, artists, albums…"
@@ -68,7 +78,11 @@ export function renderLibraryPage({ state, tracks, title, subtitle, emptyMessage
         </div>
 
         <div class="toolbar__group">
-          <select class="select-field" data-library-sort aria-label="Sort songs by">
+          ${
+            ordered
+              ? ''
+              : `
+          <select class="select-field" id="library-sort" data-library-sort aria-label="Sort songs by">
             <option value="title" ${sortBy === 'title' ? 'selected' : ''}>Sort by title</option>
             <option value="artist" ${sortBy === 'artist' ? 'selected' : ''}>Sort by artist</option>
             <option value="album" ${sortBy === 'album' ? 'selected' : ''}>Sort by album</option>
@@ -76,9 +90,10 @@ export function renderLibraryPage({ state, tracks, title, subtitle, emptyMessage
             <option value="addedAt" ${sortBy === 'addedAt' ? 'selected' : ''}>Sort by date added</option>
           </select>
 
-          <button type="button" class="btn btn--secondary btn--sm" data-action="toggle-sort-dir" title="Toggle sort direction">
+          <button type="button" class="btn btn--secondary btn--sm" id="library-dir" data-action="toggle-sort-dir" title="Toggle sort direction">
             ${sortDir === 'asc' ? 'Ascending' : 'Descending'}
-          </button>
+          </button>`
+          }
 
           <div class="segmented" role="group" aria-label="View presentation">
             <button type="button" class="segmented__btn${viewMode === 'list' ? ' is-active' : ''}" data-view-mode="list" aria-label="List view">
@@ -113,7 +128,7 @@ export function renderLibraryPage({ state, tracks, title, subtitle, emptyMessage
               isPlaying: state.isPlaying,
               favorites: state.favorites,
               highlightQuery: state.libraryFilter || '',
-              emptyMessage,
+              emptyMessage: `No songs match "${state.libraryFilter}".`,
             })
       }
     </div>

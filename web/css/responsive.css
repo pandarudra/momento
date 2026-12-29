@@ -26,6 +26,10 @@
   .volume-wrap {
     width: 96px;
   }
+
+  .settings__group {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 860px) {
@@ -153,9 +157,16 @@
   }
 
   .search-trigger .kbd,
-  .topbar .btn span,
-  .topbar [data-action='show-shortcuts'] {
+  .topbar .btn span {
     display: none;
+  }
+
+  .topbar .topbar__settings {
+    display: inline-grid;
+  }
+
+  .place {
+    flex-wrap: wrap;
   }
 
   .topbar .btn {
@@ -189,12 +200,6 @@
 
 .player-bar__mobile-actions {
   display: none;
-}
-
-@media (max-width: 768px) {
-  .player-bar__mobile-actions [data-pb="float-window"] {
-    display: none;
-  }
 }
 
 @media (max-width: 768px) {

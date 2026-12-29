@@ -31,12 +31,16 @@ export function escapeHtml(str) {
 }
 
 export function highlightMatch(text, query) {
-  const safeText = escapeHtml(text);
+  const raw = String(text ?? '');
   const trimmed = (query || '').trim();
-  if (!trimmed) return safeText;
+  if (!trimmed) return escapeHtml(raw);
   const escapedQuery = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regex = new RegExp(`(${escapedQuery})`, 'gi');
-  return safeText.replace(regex, '<mark class="search-hit">$1</mark>');
+  // Split first, escape after, so searching "amp" does not light up the inside of "&amp;".
+  return raw
+    .split(regex)
+    .map((part, i) => (i % 2 ? `<mark class="search-hit">${escapeHtml(part)}</mark>` : escapeHtml(part)))
+    .join('');
 }
 
 /**
@@ -63,6 +67,6 @@ export function cleanTitleFromFilename(filename) {
   return String(filename || 'Untitled Track')
     .replace(/\.[^.]+$/, '')
     .replace(/[_]+/g, ' ')
-    .replace(/^\d+[\s.-]+/, '')
+    .replace(/^(0\d|\d{1,3}(?=\s*[.-]\s))[\s.-]+/, '') // "01 Song" and "12 - Song", but not "7 rings"
     .trim();
 }

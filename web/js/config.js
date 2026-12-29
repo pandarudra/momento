@@ -1,4 +1,3 @@
-export const APP_NAME = 'Momento';
 export const MANIFEST_URL = './data/library-manifest.json';
 
 export const STORAGE_KEYS = {
@@ -21,6 +20,10 @@ export const STORAGE_KEYS = {
   PLAYER_MINIMIZED: 'momento.playerMinimized',
   SEARCH_HISTORY: 'momento.searchHistory',
   VIEW_MODE: 'momento.viewMode',
+  SORT_BY: 'momento.sortBy',
+  SORT_DIR: 'momento.sortDir',
+  AUTO_ISLAND: 'momento.autoIsland',
+  ISLAND_STAYS: 'momento.islandStays',
 };
 
 export const REPEAT_MODES = {

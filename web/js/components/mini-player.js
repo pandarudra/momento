@@ -4,7 +4,7 @@ import { IslandView } from './island-view.js';
 
 /** The island inside the app window. Shown while the bottom player bar is put away. */
 export class DynamicIslandPlayer {
-  constructor({ player, state, bus, onRestoreBar, onOpenNowPlaying, onFloatWindow }) {
+  constructor({ player, state, bus, onRestoreBar, onOpenNowPlaying, onFloatWindow, canFloat }) {
     this.player = player;
     this.state = state;
 
@@ -31,13 +31,13 @@ export class DynamicIslandPlayer {
       onAction: (type, detail) => actions[type]?.(detail),
       extras: [
         { id: 'open', label: 'Now Playing' },
-        { id: 'float', label: 'Pop out' },
+        ...(canFloat ? [{ id: 'float', label: 'Pop out' }] : []),
         { id: 'dock', label: 'Back to player bar' },
       ],
     });
 
     state.subscribe(
-      ['isPlayerMinimized', 'islandMode', 'islandStyle', 'currentTrackId', 'isPlaying', 'shuffle', 'repeat', 'tracks'],
+      ['isPlayerMinimized', 'isFloatingPipOpen', 'islandMode', 'islandStyle', 'currentTrackId', 'isPlaying', 'shuffle', 'repeat', 'tracks'],
       () => this.render()
     );
     bus.on('player:time', ({ currentTime, duration }) => this.view.setTime(currentTime, duration));
@@ -58,7 +58,7 @@ export class DynamicIslandPlayer {
   render() {
     const get = (k) => this.state.get(k);
     const track = this.player.getCurrentTrack();
-    this.visible = Boolean(get('isPlayerMinimized'));
+    this.visible = Boolean(get('isPlayerMinimized') && !get('isFloatingPipOpen')); // never two islands at once
     this.host.classList.toggle('is-away', !this.visible);
     this.host.inert = !this.visible;
     this.view.update({

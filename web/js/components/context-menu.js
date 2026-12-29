@@ -1,6 +1,13 @@
 import { escapeHtml } from '../utils/format-time.js';
 import { icon } from '../utils/icons.js';
 
+const item = (action, glyph, label, extra = '') => `
+  <button type="button" role="menuitem" class="context-menu__item" data-cm="${action}" ${extra}>
+    ${icon(glyph)} <span class="truncate">${label}</span>
+  </button>`;
+const divider = '<div class="context-menu__divider"></div>';
+
+/** The menu behind right-click and the three dots on a song. */
 export class ContextMenu {
   constructor({ library, player, state, onNavigate, onNewPlaylistWithTrack }) {
     this.library = library;
@@ -15,116 +22,89 @@ export class ContextMenu {
     this.el.setAttribute('role', 'menu');
     document.body.appendChild(this.el);
 
-    this.handleOutsideClick = (e) => {
-      if (!this.el.hidden && !this.el.contains(e.target)) {
-        this.close();
-      }
-    };
-    this.handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !this.el.hidden) {
-        this.close();
-      }
-    };
-
-    document.addEventListener('click', this.handleOutsideClick);
-    document.addEventListener('keydown', this.handleKeyDown);
+    document.addEventListener('click', (e) => {
+      if (!this.el.contains(e.target)) this.close();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (this.el.hidden) return;
+      if (e.key === 'Escape' || e.key === 'Tab') this.close();
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const items = [...this.el.querySelectorAll('button')];
+      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    });
   }
 
-  open({ x, y, trackId, playlistId = '', trackIndex = -1 }) {
+  open({ x, y, trackId, playlistId = '' }) {
     const track = this.library.getTrackById(trackId);
     if (!track) return;
-
     const isFav = this.library.isFavorite(trackId);
-    const playlists = this.state.get('playlists') || [];
-
-    const playlistItems = playlists
-      .map(
-        (pl) => `
-        <button type="button" class="context-menu__item" data-cm="add-pl" data-pl-id="${escapeHtml(pl.id)}">
-          ${icon('listMusic')}
-          <span class="truncate">${escapeHtml(pl.name)}</span>
-        </button>
-      `
-      )
-      .join('');
-
-    const removeFromPlHtml =
-      playlistId && trackIndex >= 0
-        ? `
-        <div class="context-menu__divider"></div>
-        <button type="button" class="context-menu__item is-danger" data-cm="remove-pl">
-          ${icon('trash')}
-          <span>Remove from playlist</span>
-        </button>
-      `
-        : '';
+    const onDisk = Boolean(track.path);
 
     this.el.innerHTML = `
-      <button type="button" class="context-menu__item" data-cm="play-now">
-        ${icon('play')} <span>Play now</span>
-      </button>
-      <button type="button" class="context-menu__item" data-cm="play-next">
-        ${icon('queue')} <span>Play next</span>
-      </button>
-      <button type="button" class="context-menu__item" data-cm="add-queue">
-        ${icon('plus')} <span>Add to queue</span>
-      </button>
-      <div class="context-menu__divider"></div>
-      <button type="button" class="context-menu__item" data-cm="toggle-fav">
-        ${isFav ? icon('heartFilled') : icon('heart')}
-        <span>${isFav ? 'Remove from favorites' : 'Add to favorites'}</span>
-      </button>
-      <button type="button" class="context-menu__item" data-cm="go-album">
-        ${icon('disc')} <span>Go to album</span>
-      </button>
-      <button type="button" class="context-menu__item" data-cm="go-artist">
-        ${icon('mic')} <span>Go to artist</span>
-      </button>
-      <div class="context-menu__divider"></div>
+      ${
+        track.missing
+          ? item('locate', 'search', 'Find this file…')
+          : item('play-now', 'play', 'Play now') + item('play-next', 'queue', 'Play next') + item('play-last', 'plus', 'Play last')
+      }
+      ${divider}
+      ${item('favorite', isFav ? 'heartFilled' : 'heart', isFav ? 'Remove from favorites' : 'Add to favorites')}
+      ${item('go-album', 'disc', 'Go to album')}
+      ${item('go-artist', 'mic', 'Go to artist')}
+      ${divider}
       <div class="context-menu__subhead">Add to playlist</div>
-      ${playlistItems}
-      <button type="button" class="context-menu__item" data-cm="new-pl">
-        ${icon('plus')} <span>New playlist…</span>
-      </button>
-      ${removeFromPlHtml}
+      ${this.state
+        .get('playlists')
+        .map((pl) => item('add-pl', 'listMusic', escapeHtml(pl.name), `data-pl-id="${escapeHtml(pl.id)}"`))
+        .join('')}
+      ${item('new-pl', 'plus', 'New playlist…')}
+      ${divider}
+      ${playlistId ? item('remove-pl', 'close', 'Remove from this playlist') : ''}
+      ${onDisk && !track.missing ? item('show', 'folder', 'Show in folder') : ''}
+      ${item('remove', 'trash', 'Remove from library')}
+      ${onDisk ? `<div class="context-menu__path" title="${escapeHtml(track.path)}">${escapeHtml(track.path)}</div>` : ''}
     `;
 
-    this.el.hidden = false;
-    const rect = this.el.getBoundingClientRect();
-    const posX = Math.min(x, window.innerWidth - rect.width - 12);
-    const posY = Math.min(y, window.innerHeight - rect.height - 12);
-    this.el.style.left = `${Math.max(12, posX)}px`;
-    this.el.style.top = `${Math.max(12, posY)}px`;
-
+    const actions = {
+      locate: () => this.library.locateTrack(trackId),
+      'play-now': () => this.player.playTrack(trackId),
+      'play-next': () => this.player.playNext(trackId),
+      'play-last': () => this.player.addToQueue(trackId),
+      favorite: () => this.library.toggleFavorite(trackId),
+      'go-album': () => {
+        const album = this.library.getAlbums().find((a) => a.tracks.some((t) => t.id === trackId));
+        if (album) this.onNavigate('album', album.id);
+      },
+      'go-artist': () => {
+        const artist = this.library.getArtists().find((a) => a.tracks.some((t) => t.id === trackId));
+        if (artist) this.onNavigate('artist', artist.id);
+      },
+      'add-pl': (btn) => this.library.addTrackToPlaylist(btn.dataset.plId, trackId),
+      'new-pl': () => this.onNewPlaylistWithTrack(trackId),
+      'remove-pl': () => this.library.removeTrackFromPlaylist(playlistId, trackId),
+      show: () => this.library.showInFolder({ id: trackId }),
+      remove: () => this.library.removeTrack(trackId),
+    };
     this.el.onclick = (e) => {
       const btn = e.target.closest('[data-cm]');
       if (!btn) return;
       e.stopPropagation();
-      const action = btn.dataset.cm;
-
-      if (action === 'play-now') this.player.playTrack(trackId);
-      else if (action === 'play-next') this.player.playNext(trackId);
-      else if (action === 'add-queue') this.player.addToQueue(trackId);
-      else if (action === 'toggle-fav') this.library.toggleFavorite(trackId);
-      else if (action === 'go-album') {
-        const album = this.library.getAlbums().find((a) => a.title === track.album && a.artist === track.artist);
-        if (album) this.onNavigate('album', album.id);
-      } else if (action === 'go-artist') {
-        const artist = this.library.getArtists().find((a) => a.name === track.artist);
-        if (artist) this.onNavigate('artist', artist.id);
-      } else if (action === 'add-pl') {
-        this.library.addTrackToPlaylist(btn.dataset.plId, trackId);
-      } else if (action === 'new-pl') {
-        this.onNewPlaylistWithTrack(trackId);
-      } else if (action === 'remove-pl') {
-        this.library.removeTrackFromPlaylist(playlistId, trackIndex);
-      }
-
       this.close();
+      actions[btn.dataset.cm](btn);
     };
+
+    if (this.el.hidden) this.returnFocus = document.activeElement;
+    this.el.hidden = false;
+    const rect = this.el.getBoundingClientRect();
+    this.el.style.left = `${Math.max(12, Math.min(x, window.innerWidth - rect.width - 12))}px`;
+    this.el.style.top = `${Math.max(12, Math.min(y, window.innerHeight - rect.height - 12))}px`;
+    this.el.querySelector('button').focus({ preventScroll: true });
   }
 
   close() {
+    if (this.el.hidden) return;
     this.el.hidden = true;
+    this.returnFocus?.focus?.({ preventScroll: true });
   }
 }

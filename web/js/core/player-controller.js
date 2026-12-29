@@ -17,6 +17,7 @@ export class PlayerController {
     this.library = library;
     this.bus = eventBus;
     this.lastSavedPos = 0;
+    this.loadedSrc = '';
 
     this.restorePreferences();
     this.bindEngine();
@@ -77,8 +78,39 @@ export class PlayerController {
       isPlaying: false,
     });
 
-    this.engine.load(track.src, Number.isFinite(lastPosition) ? lastPosition : 0);
+    if (!track.missing) this.load(track, this.state.get('currentTime'));
     this.bus.emit('player:trackChanged', track);
+  }
+
+  load(track, at = 0) {
+    this.loadedSrc = track.src;
+    this.engine.load(track.src, at);
+  }
+
+  sayMissing(track) {
+    this.bus.emit('toast', {
+      message: `Can't find the file for "${track.title}". Open its menu to find or remove it`,
+      duration: 4200,
+    });
+  }
+
+  /** After songs leave the library: drop them from the queue and move on if one was playing. */
+  syncWithLibrary() {
+    const here = new Set(this.state.get('tracks').map((t) => t.id));
+    const { queue, originalQueue, queueIndex, currentTrackId, isPlaying } = this.state.getState();
+    if (queue.every((id) => here.has(id))) return;
+    const kept = queue.filter((id) => here.has(id));
+    const index = Math.min(queue.slice(0, queueIndex).filter((id) => here.has(id)).length, Math.max(0, kept.length - 1));
+    this.state.setState({ queue: kept, originalQueue: originalQueue.filter((id) => here.has(id)), queueIndex: index });
+    this.persistQueue(kept, index, currentTrackId);
+    if (here.has(currentTrackId)) return;
+    if (kept.length > 0) {
+      this.loadQueueIndex(index, isPlaying);
+      return;
+    }
+    this.engine.unload();
+    this.loadedSrc = '';
+    this.state.setState({ currentTrackId: '', currentTime: 0, duration: 0, isPlaying: false });
   }
 
   bindEngine() {
@@ -116,7 +148,9 @@ export class PlayerController {
 
     this.engine.on('error', ({ message }) => {
       this.state.setState({ isPlaying: false });
-      this.bus.emit('toast', { message });
+      if (!this.loadedSrc) return; // unloading reports an error too
+      const track = this.getCurrentTrack();
+      this.bus.emit('toast', { message: track ? `Can't play "${track.title}". ${message}` : message, duration: 4200 });
     });
   }
 
@@ -149,6 +183,10 @@ export class PlayerController {
   async playTrack(trackId, contextTrackIds = null) {
     const track = this.library.getTrackById(trackId);
     if (!track) return;
+    if (track.missing) {
+      this.sayMissing(track);
+      return;
+    }
 
     let queue = this.state.get('queue');
     let originalQueue = this.state.get('originalQueue');
@@ -176,7 +214,7 @@ export class PlayerController {
     this.persistPosition(0);
     this.library.recordPlay(trackId);
 
-    this.engine.load(track.src, 0);
+    this.load(track);
     this.bus.emit('player:trackChanged', track);
     await this.engine.play();
   }
@@ -202,6 +240,11 @@ export class PlayerController {
     }
 
     if (this.engine.isPaused()) {
+      if (current.missing) {
+        this.sayMissing(current);
+        return;
+      }
+      if (this.loadedSrc !== current.src) this.load(current, this.state.get('currentTime'));
       await this.engine.play();
     } else {
       this.engine.pause();
@@ -233,7 +276,7 @@ export class PlayerController {
       }
     }
 
-    await this.loadQueueIndex(nextIdx, true);
+    await this.loadQueueIndex(this.playableFrom(nextIdx, 1), true);
   }
 
   async previous() {
@@ -248,7 +291,18 @@ export class PlayerController {
 
     const currentIdx = this.state.get('queueIndex');
     const prevIdx = currentIdx > 0 ? currentIdx - 1 : queue.length - 1;
-    await this.loadQueueIndex(prevIdx, true);
+    await this.loadQueueIndex(this.playableFrom(prevIdx, -1), true);
+  }
+
+  /** The first queue position at or past `start` whose file is there. -1 when none is. */
+  playableFrom(start, step) {
+    const queue = this.state.get('queue');
+    for (let n = 0; n < queue.length; n += 1) {
+      const i = (start + n * step + queue.length * queue.length) % queue.length;
+      const track = this.library.getTrackById(queue[i]);
+      if (track && !track.missing) return i;
+    }
+    return -1;
   }
 
   async loadQueueIndex(index, autoPlay = true) {
@@ -257,6 +311,10 @@ export class PlayerController {
     const trackId = queue[index];
     const track = this.library.getTrackById(trackId);
     if (!track) return;
+    if (track.missing && autoPlay) {
+      this.sayMissing(track);
+      return;
+    }
 
     this.state.setState({
       queueIndex: index,
@@ -266,9 +324,9 @@ export class PlayerController {
     });
     this.persistQueue(queue, index, trackId);
     this.persistPosition(0);
-    this.library.recordPlay(trackId);
+    if (autoPlay) this.library.recordPlay(trackId);
 
-    this.engine.load(track.src, 0);
+    this.load(track);
     this.bus.emit('player:trackChanged', track);
     if (autoPlay) await this.engine.play();
   }
@@ -299,6 +357,10 @@ export class PlayerController {
 
   toggleMute() {
     const nextMuted = !this.state.get('muted');
+    if (!nextMuted && this.state.get('volume') === 0) {
+      this.setVolume(0.5); // unmuting to silence would look broken
+      return;
+    }
     this.engine.setMuted(nextMuted);
     this.state.setState({ muted: nextMuted });
     storageService.set(STORAGE_KEYS.MUTED, nextMuted);
@@ -309,7 +371,10 @@ export class PlayerController {
     const currentId = this.state.get('currentTrackId');
     const original = this.state.get('originalQueue');
     const currentQueue = this.state.get('queue');
-    const base = original.length > 0 ? original : currentQueue;
+    // The unshuffled order, plus whatever was added to the queue since, minus what was taken out.
+    const base = [...original, ...currentQueue.filter((id) => !original.includes(id))].filter((id) =>
+      currentQueue.includes(id)
+    );
 
     const newQueue = nextShuffle ? shuffleIds(base, currentId) : [...base];
     const newIndex = currentId ? Math.max(0, newQueue.indexOf(currentId)) : 0;
@@ -348,9 +413,10 @@ export class PlayerController {
       this.playTrack(trackId, [trackId]);
       return;
     }
+    if (trackId === queue[idx]) return;
     const existingIdx = queue.indexOf(trackId);
     let insertAt = idx + 1;
-    if (existingIdx !== -1 && existingIdx !== idx) {
+    if (existingIdx !== -1) {
       queue.splice(existingIdx, 1);
       if (existingIdx < idx) insertAt -= 1;
     }
@@ -361,13 +427,16 @@ export class PlayerController {
     this.bus.emit('toast', { message: `Playing "${track.title}" next` });
   }
 
+  /** Puts a song last. If it was already waiting it moves there, so it never plays twice. */
   addToQueue(trackId) {
     const track = this.library.getTrackById(trackId);
-    if (!track) return;
-    const queue = [...this.state.get('queue'), trackId];
-    this.state.setState({ queue });
-    this.persistQueue(queue, this.state.get('queueIndex'), this.state.get('currentTrackId'));
-    this.bus.emit('toast', { message: `Added "${track.title}" to queue` });
+    const currentId = this.state.get('currentTrackId');
+    if (!track || trackId === currentId) return;
+    const queue = [...this.state.get('queue').filter((id) => id !== trackId), trackId];
+    const queueIndex = Math.max(0, queue.indexOf(currentId));
+    this.state.setState({ queue, queueIndex });
+    this.persistQueue(queue, queueIndex, currentId);
+    this.bus.emit('toast', { message: `"${track.title}" will play last` });
   }
 
   removeFromQueue(queuePos) {

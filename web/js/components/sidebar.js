@@ -1,13 +1,14 @@
 import { ROUTES } from '../config.js';
-import { THEMES } from '../themes.js';
 import { icon } from '../utils/icons.js';
 
 export function renderSidebar(state) {
   const activeRoute = state.route || 'home';
-  const themeName = THEMES.find((t) => t.id === state.theme)?.name || '';
   const trackCount = state.tracks?.length || 0;
   const favCount = state.favorites?.length || 0;
   const playlistCount = state.playlists?.length || 0;
+
+  // Detail pages belong to their list, so keep that one lit.
+  const section = { album: 'albums', artist: 'artists', playlist: 'playlists' }[activeRoute] || activeRoute;
 
   const badgeFor = (id) => {
     if (id === 'library' && trackCount > 0) return String(trackCount);
@@ -18,7 +19,7 @@ export function renderSidebar(state) {
 
   const navItems = ROUTES.map((route) => {
     const badge = badgeFor(route.id);
-    const active = activeRoute === route.id ? ' is-active' : '';
+    const active = section === route.id ? ' is-active' : '';
     return `
       <button
         type="button"
@@ -37,7 +38,7 @@ export function renderSidebar(state) {
   return `
     <aside class="sidebar" aria-label="Primary navigation">
       <div class="sidebar__top">
-        <div class="brand">
+        <div class="brand" data-tauri-drag-region="deep">
           <button type="button" class="brand__link" data-route="home" aria-label="Momento Home">
             ${icon('brand', 'brand__mark')}
             <span class="brand__name">Momento</span>
@@ -59,10 +60,9 @@ export function renderSidebar(state) {
       </div>
 
       <div class="sidebar__footer">
-        <button type="button" class="nav-item sidebar__footer-btn" data-action="appearance" title="Appearance">
-          ${icon('palette')}
-          <span class="sidebar__btn-label">Appearance</span>
-          <span class="nav-item__badge">${themeName}</span>
+        <button type="button" class="nav-item${activeRoute === 'settings' ? ' is-active' : ''}" data-route="settings" aria-current="${activeRoute === 'settings' ? 'page' : 'false'}" title="Settings">
+          ${icon('settings')}
+          <span class="nav-item__label">Settings</span>
         </button>
       </div>
     </aside>

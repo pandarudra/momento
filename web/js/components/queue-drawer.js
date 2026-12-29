@@ -11,6 +11,7 @@ export class QueueDrawer {
     this.el = document.createElement('aside');
     this.el.className = 'queue-drawer';
     this.el.setAttribute('aria-label', 'Playback Queue');
+    this.el.inert = true;
     document.body.appendChild(this.el);
 
     this.state.subscribe(
@@ -30,6 +31,7 @@ export class QueueDrawer {
   render() {
     const isOpen = Boolean(this.state.get('isQueueOpen'));
     this.el.classList.toggle('is-open', isOpen);
+    this.el.inert = !isOpen;
     if (!isOpen) return;
 
     const queue = this.state.get('queue') || [];
@@ -80,11 +82,11 @@ export class QueueDrawer {
           <h3 class="queue-drawer__label">Up next</h3>
           ${
             upNext.length === 0
-              ? `<p class="muted" style="font-size:13px;">Nothing after this. Right-click a song to add it.</p>`
+              ? `<p class="muted" style="font-size:13px;">Nothing after this. Right-click a song and choose Play next.</p>`
               : upNext
                   .map(
                     ({ track, pos }) => `
-              <div class="queue-item" data-qd-jump="${pos}">
+              <div class="queue-item" data-qd-jump="${pos}" role="button" tabindex="0" aria-label="Play ${escapeHtml(track.title)}">
                 ${renderArtwork(track.artworkUrl, track.title, { className: 'queue-item__art' })}
                 <div style="flex:1;min-width:0;">
                   <div class="truncate" style="font-size:13px;font-weight:500;">${escapeHtml(track.title)}</div>
@@ -101,6 +103,10 @@ export class QueueDrawer {
         </div>
       </div>
     `;
+
+    this.el.onkeydown = (e) => {
+      if (e.key === 'Enter' && e.target.matches('[data-qd-jump]')) e.target.click();
+    };
 
     this.el.onclick = (e) => {
       const btn = e.target.closest('[data-qd]');

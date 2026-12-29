@@ -569,6 +569,7 @@
 }
 
 .segmented__btn {
+  white-space: nowrap;
   position: relative;
   height: 32px;
   padding: 0 14px;
@@ -656,6 +657,8 @@
   position: fixed;
   min-width: 220px;
   max-width: 270px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   padding: 6px;
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
@@ -707,9 +710,19 @@
 }
 
 /* Search Overlay */
+.search-overlay:not([open]) {
+  display: none;
+}
+
 .search-overlay {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  color: var(--text-primary);
   z-index: var(--z-overlay);
   background: rgb(var(--shadow-rgb) / 0.5);
   backdrop-filter: blur(10px);
@@ -795,36 +808,43 @@
   border-radius: var(--radius-xs);
 }
 
-/* Modal Dialog (Playlist Create/Rename, Shortcuts) */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-overlay);
+/* Dialogs */
+.modal-card::backdrop {
   background: rgb(var(--shadow-rgb) / 0.5);
   backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
 }
 
 .modal-card {
-  width: 100%;
+  width: calc(100% - 32px);
   max-width: 440px;
+  margin: auto;
   border-radius: var(--radius-xl);
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
   padding: var(--space-6);
+  color: var(--text-primary);
+}
+
+.modal-card__form,
+.modal-card__choices,
+.field {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
 }
 
-.modal-card--wide {
-  max-width: 760px;
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
+.modal-card__choices {
+  gap: var(--space-3);
+}
+
+.field {
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.modal-card p {
+  line-height: 1.55;
 }
 
 .modal-card__head {
@@ -833,7 +853,7 @@
   justify-content: space-between;
 }
 
-/* Appearance. Each preview carries its own data-theme, so it is drawn with the real colours. */
+/* Theme picker. Each preview carries its own data-theme, so it is drawn with the real colours. */
 .theme-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -930,20 +950,6 @@
   color: var(--text-muted);
 }
 
-.finish-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.finish-row legend {
-  float: left;
-  font-weight: 620;
-  padding: 0;
-}
-
 .modal-card__actions {
   display: flex;
   justify-content: flex-end;
@@ -1014,4 +1020,201 @@
   );
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.4s infinite linear;
+}
+
+/* Songs whose file is gone */
+.song-row.is-missing :is(.song-row__title, .song-row__artist, .song-row__album, .song-row__duration, .song-row__art) {
+  opacity: 0.5;
+}
+
+.song-row__lost {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* Lets the browser skip drawing rows that are off screen */
+.song-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+
+.context-menu__path {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  max-width: 240px;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.add-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Settings */
+.settings {
+  max-width: 940px;
+  margin: 0;
+  gap: var(--space-10);
+}
+
+.settings__group {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: var(--space-4) var(--space-8);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.settings__intro {
+  max-width: 60ch;
+  line-height: 1.55;
+}
+
+.settings__subhead {
+  margin-bottom: calc(var(--space-3) * -1);
+  font-size: var(--text-base);
+  font-weight: 620;
+}
+
+.settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  min-height: 36px;
+}
+
+.settings__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings__label > :first-child {
+  font-weight: 560;
+}
+
+.settings :is(.muted, .place__path) {
+  font-size: var(--text-sm);
+}
+
+.settings__list {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.place > svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.place__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.place__path {
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-3) var(--space-8);
+}
+
+.shortcuts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.shortcuts dt {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 46px;
+  height: 28px;
+  margin: 0;
+  border-radius: 14px;
+  background: var(--text-muted);
+  cursor: pointer;
+  transition: background-color var(--dur-base) var(--ease-ui);
+}
+
+.switch::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-primary);
+  transition: transform 320ms var(--ease-spring);
+}
+
+.switch:checked {
+  background: var(--accent);
+}
+
+.switch:checked::before {
+  background: var(--text-on-accent);
+  transform: translateX(18px);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Something is being dragged over the window */
+.is-dropping::after {
+  content: 'Drop to add to your library';
+  position: fixed;
+  inset: 12px;
+  z-index: var(--z-toast);
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-xl);
+  background: rgb(var(--shadow-rgb) / 0.72);
+  color: #fff;
+  font-size: var(--text-lg);
+  font-weight: 640;
+  pointer-events: none;
 }

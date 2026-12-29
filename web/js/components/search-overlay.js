@@ -15,11 +15,11 @@ export class SearchOverlay {
     this.query = '';
     this.selectedIndex = 0;
     this.flatResults = [];
-    this.history = storageService.get(STORAGE_KEYS.SEARCH_HISTORY, []);
+    this.history = [];
 
-    this.el = document.createElement('div');
+    this.el = document.createElement('dialog');
     this.el.className = 'search-overlay';
-    this.el.hidden = true;
+    this.el.setAttribute('aria-label', 'Search your music');
     document.body.appendChild(this.el);
 
     this.debouncedSearch = debounce(() => this.renderResults(), 120);
@@ -30,9 +30,11 @@ export class SearchOverlay {
   }
 
   open() {
-    this.el.hidden = false;
+    if (this.isOpen()) return;
+    this.history = storageService.get(STORAGE_KEYS.SEARCH_HISTORY, []);
     this.selectedIndex = 0;
     this.renderShell();
+    this.el.showModal();
     const input = this.el.querySelector('.search-modal__input');
     if (input) {
       input.value = this.query;
@@ -43,11 +45,11 @@ export class SearchOverlay {
   }
 
   close() {
-    this.el.hidden = true;
+    this.el.close();
   }
 
   isOpen() {
-    return !this.el.hidden;
+    return this.el.open;
   }
 
   saveHistoryTerm(term) {
@@ -59,7 +61,7 @@ export class SearchOverlay {
 
   renderShell() {
     this.el.innerHTML = `
-      <div class="search-modal animate-pop" role="dialog" aria-modal="true" aria-label="Search library">
+      <div class="search-modal animate-pop">
         <div class="search-modal__bar">
           ${icon('search')}
           <input
@@ -146,7 +148,7 @@ export class SearchOverlay {
       if (this.history.length === 0) {
         body.innerHTML = `
           <div class="empty-state" style="padding:36px;">
-            <p class="secondary">Type to search across your local tracks, albums, artists, and playlists.</p>
+            <p class="secondary">Search songs, albums, artists and playlists.</p>
           </div>
         `;
         return;
@@ -155,7 +157,7 @@ export class SearchOverlay {
       body.innerHTML = `
         <div>
           <div style="display:flex;align-items:center;justify-content:space-between;padding:0 8px 8px;">
-            <span class="search-group__title" style="padding:0;">Recent Searches</span>
+            <span class="search-group__title" style="padding:0;">Recent searches</span>
             <button type="button" class="btn btn--ghost btn--sm" data-so-clear-history>Clear history</button>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 8px;">
@@ -251,7 +253,7 @@ export class SearchOverlay {
           ${renderArtwork(item.data.artworkUrl, item.data.title, { className: 'search-result-item__art' })}
           <div style="flex:1;min-width:0;">
             <div class="truncate" style="font-weight:600;font-size:14px;">${highlightMatch(item.data.title, this.query)}</div>
-            <div class="truncate muted" style="font-size:12px;">${highlightMatch(item.data.artist, this.query)}, ${item.data.tracks.length} tracks</div>
+            <div class="truncate muted" style="font-size:12px;">${highlightMatch(item.data.artist, this.query)}, ${item.data.tracks.length} song${item.data.tracks.length === 1 ? '' : 's'}</div>
           </div>
           <span class="muted" style="font-size:12px;">Album</span>
         </button>
@@ -266,7 +268,7 @@ export class SearchOverlay {
           ${renderArtwork(item.data.artworkUrl, item.data.name, { className: 'search-result-item__art', round: true })}
           <div style="flex:1;min-width:0;">
             <div class="truncate" style="font-weight:600;font-size:14px;">${highlightMatch(item.data.name, this.query)}</div>
-            <div class="truncate muted" style="font-size:12px;">${item.data.tracks.length} songs</div>
+            <div class="truncate muted" style="font-size:12px;">${item.data.tracks.length} song${item.data.tracks.length === 1 ? '' : 's'}</div>
           </div>
           <span class="muted" style="font-size:12px;">Artist</span>
         </button>
@@ -283,7 +285,7 @@ export class SearchOverlay {
             ${renderPlaylistArtwork(plTracks, item.data.name, 'search-result-item__art')}
             <div style="flex:1;min-width:0;">
               <div class="truncate" style="font-weight:600;font-size:14px;">${highlightMatch(item.data.name, this.query)}</div>
-              <div class="truncate muted" style="font-size:12px;">${plTracks.length} songs</div>
+              <div class="truncate muted" style="font-size:12px;">${plTracks.length} song${plTracks.length === 1 ? '' : 's'}</div>
             </div>
             <span class="muted" style="font-size:12px;">Playlist</span>
           </button>

@@ -128,7 +128,7 @@ export class NowPlayingView {
     this.el.innerHTML = `
       <div class="now-playing__backdrop" ${track?.artworkUrl ? `style="background-image:url('${track.artworkUrl}')"` : ''}></div>
 
-      <header class="now-playing__header">
+      <header class="now-playing__header" data-tauri-drag-region="deep">
         <button type="button" class="icon-btn icon-btn--lg" data-np="close" aria-label="Close Now Playing" title="Close (Esc)">${icon('chevronDown')}</button>
         <button type="button" class="btn btn--ghost" data-np="queue">${icon('queue')} <span>Queue</span></button>
       </header>

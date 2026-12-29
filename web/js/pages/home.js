@@ -8,9 +8,6 @@ export function renderHomePage({ state, library, player }) {
   const tracks = state.tracks || [];
   const albums = library.getAlbums();
   const playlists = state.playlists || [];
-  const recent = library.getRecentlyPlayedTracks();
-  const popular = library.getPopularTracks().slice(0, 6);
-  const recentlyAdded = [...tracks].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 6);
 
   if (state.isLoadingLibrary) {
     return `
@@ -38,7 +35,19 @@ export function renderHomePage({ state, library, player }) {
   }
 
   const current = player.getCurrentTrack();
-  const spotlightTrack = current || recent[0] || tracks[0];
+  const played = library.getRecentlyPlayedTracks();
+  const spotlightTrack = current || played[0] || tracks[0];
+
+  // Each section skips what is already on the page, so a small library does not repeat itself.
+  const shown = new Set([spotlightTrack.id]);
+  const fresh = (list) => {
+    const picks = list.filter((t) => !t.missing && !shown.has(t.id)).slice(0, 6);
+    picks.forEach((t) => shown.add(t.id));
+    return picks;
+  };
+  const recent = fresh(played);
+  const recentlyAdded = fresh([...tracks].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)));
+  const popular = fresh(library.getPopularTracks());
   const isSpotlightPlaying = Boolean(current && spotlightTrack.id === current.id && state.isPlaying);
 
   return `
@@ -70,7 +79,6 @@ export function renderHomePage({ state, library, player }) {
           </div>
           <div class="card-grid">
             ${recent
-              .slice(0, 6)
               .map((track) =>
                 renderMediaCard({
                   kind: 'track',
@@ -108,7 +116,9 @@ export function renderHomePage({ state, library, player }) {
         </div>
       </section>
 
-      <section class="section-block">
+      ${
+        recentlyAdded.length > 0
+          ? `<section class="section-block">
         <div class="section-header">
           <h2 class="section-heading">Recently added</h2>
           <button type="button" class="btn btn--ghost btn--sm" data-route="library">Open library</button>
@@ -126,14 +136,14 @@ export function renderHomePage({ state, library, player }) {
             )
             .join('')}
         </div>
-      </section>
+      </section>`
+          : ''
+      }
 
       <section class="section-block">
         <div class="section-header">
           <h2 class="section-heading">Playlists</h2>
-          <button type="button" class="btn btn--ghost btn--sm" data-action="create-playlist">
-            ${icon('plus')} <span>New playlist</span>
-          </button>
+          ${playlists.length > 0 ? `<button type="button" class="btn btn--ghost btn--sm" data-route="playlists">All playlists</button>` : ''}
         </div>
         ${
           playlists.length > 0
@@ -158,14 +168,16 @@ export function renderHomePage({ state, library, player }) {
           <div class="empty-state">
             <p class="secondary">No playlists yet. Make one for the gym, the drive or the late nights.</p>
             <button type="button" class="btn btn--secondary btn--sm" data-action="create-playlist">
-              ${icon('plus')} <span>Create playlist</span>
+              ${icon('plus')} <span>New playlist</span>
             </button>
           </div>
         `
         }
       </section>
 
-      <section class="section-block">
+      ${
+        popular.length > 0
+          ? `<section class="section-block">
         <div class="section-header">
           <h2 class="section-heading">Most played</h2>
         </div>
@@ -174,7 +186,9 @@ export function renderHomePage({ state, library, player }) {
           isPlaying: state.isPlaying,
           favorites: state.favorites,
         })}
-      </section>
+      </section>`
+          : ''
+      }
     </div>
   `;
 }

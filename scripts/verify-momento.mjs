@@ -124,6 +124,7 @@ const fakeEngine = {
   getDuration() { return this.duration; },
   getCurrentTime() { return this.currentTime; },
   isPaused() { return this.paused; },
+  unload() { this.src = ''; this.paused = true; },
 };
 
 const library = new MusicLibrary(state, bus);
@@ -152,11 +153,65 @@ assert.equal(library.isFavorite('t1'), true);
 
 const pl = library.createPlaylist('Gym', ['t1', 't2']);
 assert.equal(pl.name, 'Gym');
-library.moveTrackInPlaylist(pl.id, 1, 0);
+library.moveTrackInPlaylist(pl.id, 't2', -1);
 assert.deepEqual(state.get('playlists')[0].trackIds, ['t2', 't1']);
 library.renamePlaylist(pl.id, 'Late Night');
 assert.equal(state.get('playlists')[0].name, 'Late Night');
 assert.equal(sortTracks(state.get('tracks'), 'duration', 'asc')[0].id, 't3');
+
+// 5b. Regressions: each of these was once wrong
+const song = (id, more = {}) => ({ id, title: id, artist: 'A', album: 'B', duration: 1, src: `${id}.mp3`, ...more });
+state.setState({
+  tracks: [
+    song('t1', { artist: 'J. Cole', album: 'Vol. 1' }),
+    song('t2', { artist: 'J. Balvin', album: 'Vol. 2' }),
+    song('t3', { artist: 'लता', album: 'गीत' }),
+    song('t4', { artist: 'किशोर', album: 'सफ़र' }),
+  ],
+});
+assert.equal(library.getArtists().length, 4, 'Artists with similar or non-Latin names must stay apart');
+assert.equal(library.getAlbums().length, 4, 'So must albums');
+assert.deepEqual(library.getArtists().map((a) => a.albumsList.length), [1, 1, 1, 1]);
+assert.equal(highlightMatch('R&B', 'amp'), 'R&amp;B', 'Searching must not match inside escaped characters');
+const { cleanTitleFromFilename } = await import('../web/js/utils/format-time.js');
+assert.deepEqual(
+  ['01 Intro.mp3', '12 - Song.mp3', '7 rings.mp3', '99 Problems.mp3', '1999.mp3'].map(cleanTitleFromFilename),
+  ['Intro', 'Song', '7 rings', '99 Problems', '1999']
+);
+
+// A playlist that still holds a song no longer in the library moves the songs people can see
+const mixed = library.createPlaylist('Mixed', ['t1', 'gone', 't2']);
+const mixedIds = () => state.get('playlists').find((p) => p.id === mixed.id).trackIds;
+library.moveTrackInPlaylist(mixed.id, 't2', -1);
+assert.deepEqual(library.getPlaylistTracks({ trackIds: mixedIds() }).map((t) => t.id), ['t2', 't1']);
+library.removeTrackFromPlaylist(mixed.id, 't1');
+assert.deepEqual(mixedIds(), ['t2', 'gone']);
+
+// Queue: nothing plays twice, lost files are skipped, and removed songs do not stall playback
+state.setState({ shuffle: false, repeat: REPEAT_MODES.OFF });
+await player.playTrack('t1', ['t1', 't2', 't3', 't4']);
+player.addToQueue('t2');
+assert.deepEqual(state.get('queue'), ['t1', 't3', 't4', 't2']);
+player.playNext('t1');
+assert.deepEqual(state.get('queue'), ['t1', 't3', 't4', 't2'], 'The current song cannot also be next');
+state.setState({ tracks: state.get('tracks').map((t) => (t.id === 't3' ? { ...t, missing: true } : t)) });
+await player.next(false);
+assert.equal(state.get('currentTrackId'), 't4', 'A song whose file is gone is skipped');
+state.setState({ tracks: state.get('tracks').filter((t) => t.id !== 't4') });
+player.syncWithLibrary();
+assert.equal(state.get('currentTrackId'), 't2', 'Removing the current song moves on to the next');
+state.setState({ tracks: [] });
+player.syncWithLibrary();
+assert.equal(state.get('currentTrackId'), '');
+assert.equal(fakeEngine.src, '');
+
+// 5c. Every desktop command the interface calls exists, and none is left over
+const rust = readFileSync(join(ROOT, 'src-tauri', 'src', 'lib.rs'), 'utf8');
+const offered = new Set(rust.match(/generate_handler!\[([^\]]+)\]/)[1].split(',').map((c) => c.trim()).filter(Boolean));
+const called = new Set(
+  jsFiles.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/(?:invoke|ask)\('(\w+)'/g)].map((m) => m[1]))
+);
+assert.deepEqual([...called].sort(), [...offered].sort(), 'Interface and desktop commands differ');
 
 // 6. Themes: saved names resolve, and text is readable (WCAG AA, 4.5:1) in every one of them
 const { THEMES, resolveTheme, resolveFinish } = await import('../web/js/themes.js');

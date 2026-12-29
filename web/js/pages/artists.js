@@ -15,7 +15,7 @@ export function renderArtistsPage({ library }) {
       </div>
       ${
         artists.length === 0
-          ? `<div class="empty-state"><p class="secondary">No artists found in your local library.</p></div>`
+          ? `<div class="empty-state"><p class="secondary">No artists yet. They appear once you add music.</p></div>`
           : `
         <div class="card-grid">
           ${artists
@@ -24,7 +24,7 @@ export function renderArtistsPage({ library }) {
                 kind: 'artist',
                 id: artist.id,
                 title: artist.name,
-                subtitle: `${artist.albumCount} album${artist.albumCount === 1 ? '' : 's'}, ${artist.tracks.length} songs`,
+                subtitle: `${artist.albumCount} album${artist.albumCount === 1 ? '' : 's'}, ${artist.tracks.length} song${artist.tracks.length === 1 ? '' : 's'}`,
                 artworkUrl: artist.artworkUrl,
                 round: true,
               })
@@ -94,7 +94,7 @@ export function renderArtistDetailPage({ state, library, artistId }) {
                 kind: 'album',
                 id: album.id,
                 title: album.title,
-                subtitle: `${album.tracks.length} tracks`,
+                subtitle: `${album.tracks.length} song${album.tracks.length === 1 ? '' : 's'}`,
                 artworkUrl: album.artworkUrl,
               })
             )
@@ -106,7 +106,7 @@ export function renderArtistDetailPage({ state, library, artistId }) {
         recentByArtist.length > 0
           ? `
         <section class="section-block">
-          <h2 class="section-heading">Recently Played</h2>
+          <h2 class="section-heading">Recently played</h2>
           ${renderSongList(recentByArtist, {
             currentTrackId: state.currentTrackId,
             isPlaying: state.isPlaying,
