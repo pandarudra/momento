@@ -208,7 +208,7 @@ async function readStreamPrefix(url, maxBytes = 900_000) {
   return merged;
 }
 
-export function probeAudioDuration(src) {
+function probeAudioDuration(src) {
   return new Promise((resolve) => {
     const audio = new Audio();
     audio.preload = 'metadata';
@@ -253,23 +253,51 @@ function getArtworkUrl(cacheKey, blob) {
   return url;
 }
 
-export async function extractTrackMetadata(trackInput) {
-  const cacheKey = trackInput.cacheKey || trackInput.id;
-  const cached = await storageService.getCachedMetadata(cacheKey);
+/** What the app needs from an entry in the cache. */
+function toTags(entry, filename) {
+  const { cacheKey, artworkBlob, thumbBlob, ...tags } = entry;
+  if (tags.untitled) tags.title = cleanTitleFromFilename(filename) || 'Untitled Track';
+  const artworkUrl = getArtworkUrl(cacheKey, artworkBlob);
+  return { ...tags, artworkUrl, thumbUrl: getArtworkUrl(`${cacheKey}:thumb`, thumbBlob) || artworkUrl, metadataLoaded: true };
+}
 
-  if (cached && cached.title) {
-    return {
-      title: cached.untitled ? cleanTitleFromFilename(trackInput.filename) : cached.title,
-      artist: cached.artist || 'Unknown Artist',
-      album: cached.album || 'Unknown Album',
-      year: cached.year || '',
-      trackNumber: cached.trackNumber || null,
-      duration: cached.duration || 0,
-      artworkUrl: cached.artworkBlob ? getArtworkUrl(cacheKey, cached.artworkBlob) : '',
-      untitled: Boolean(cached.untitled),
-      metadataLoaded: true,
-    };
+/** The picture as a JPEG no larger than `size`, or as it was if that is no smaller. */
+async function shrink(blob, image, size) {
+  const scale = Math.min(1, size / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  // Read back at once, so keep it off the graphics card.
+  canvas.getContext('2d', { willReadFrequently: true }).drawImage(image, 0, 0, canvas.width, canvas.height);
+  const small = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.88));
+  canvas.width = 0; // gives its memory back now rather than some time later
+  return small && small.size < blob.size ? small : blob;
+}
+
+/**
+ * Saves an entry and returns the saved copy, whose pictures stay on disk instead of in memory. A shown
+ * cover takes as much memory as it has pixels however small it is drawn, so lists get one of their own.
+ */
+async function save(entry) {
+  const small = { ...entry, thumbBlob: null };
+  if (entry.artworkBlob) {
+    try {
+      const image = await createImageBitmap(entry.artworkBlob);
+      small.artworkBlob = await shrink(entry.artworkBlob, image, 512);
+      small.thumbBlob = await shrink(entry.artworkBlob, image, 128);
+      image.close();
+    } catch {
+      /* not a picture that can be read: keep it as it is */
+    }
   }
+  await storageService.setCachedMetadata(small);
+  return (await storageService.getCachedMetadata(entry.cacheKey)) || small;
+}
+
+export async function extractTrackMetadata(trackInput) {
+  const { cacheKey, filename } = trackInput;
+  const cached = await storageService.getCachedMetadata(cacheKey);
+  if (cached?.title) return toTags('thumbBlob' in cached ? cached : await save(cached), filename);
 
   let parsed = null;
   let readable = !trackInput.missing;
@@ -289,10 +317,9 @@ export async function extractTrackMetadata(trackInput) {
     readable = false;
   }
 
-  const fallbackTitle = cleanTitleFromFilename(trackInput.filename);
   const metadata = {
     cacheKey,
-    title: parsed?.title || fallbackTitle || 'Untitled Track',
+    title: parsed?.title || cleanTitleFromFilename(filename) || 'Untitled Track',
     untitled: !parsed?.title,
     artist: parsed?.artist || 'Unknown Artist',
     album: parsed?.album || 'Unknown Album',
@@ -307,17 +334,5 @@ export async function extractTrackMetadata(trackInput) {
   }
 
   // A file that could not be opened now may be fine later, so only remember what was really read.
-  if (readable) await storageService.setCachedMetadata(metadata);
-
-  return {
-    title: metadata.title,
-    artist: metadata.artist,
-    album: metadata.album,
-    year: metadata.year,
-    trackNumber: metadata.trackNumber,
-    duration: metadata.duration,
-    artworkUrl: metadata.artworkBlob ? getArtworkUrl(cacheKey, metadata.artworkBlob) : '',
-    untitled: metadata.untitled,
-    metadataLoaded: readable,
-  };
+  return { ...toTags(readable ? await save(metadata) : metadata, filename), metadataLoaded: readable };
 }

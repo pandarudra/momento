@@ -15,7 +15,7 @@ use std::thread;
 use std::time::Duration;
 use tauri::{
     AppHandle, DragDropEvent, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition,
-    Position, Size, State, WebviewWindow, WindowEvent,
+    Position, Size, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
@@ -59,11 +59,7 @@ fn position_island_top_center(win: &WebviewWindow, logical_w: f64) {
 
 /// Where versions before the library database kept songs. They are linked in place, once.
 fn legacy_folders(app: &AppHandle) -> Vec<PathBuf> {
-    let mut folders: Vec<PathBuf> = app.path().app_data_dir().map(|d| d.join("storage")).into_iter().collect();
-    if cfg!(debug_assertions) {
-        folders.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../storage")));
-    }
-    folders.into_iter().filter_map(|f| f.canonicalize().ok()).collect()
+    app.path().app_data_dir().and_then(|d| d.join("storage").canonicalize().map_err(Into::into)).into_iter().collect()
 }
 
 /// Everywhere a song could have been moved to: the home folder, then other drives.
@@ -216,9 +212,20 @@ fn handle_media_connection(mut stream: TcpStream, secret: &str, library: &Librar
         return;
     }
 
+    let target = raw_target.split('?').next().unwrap_or("/");
+    if target == "/youtube" {
+        // YouTube refuses to play inside a tauri:// page, so its player gets a page here. See web/youtube.html.
+        let page = include_str!("../../web/youtube.html");
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+            page.len()
+        );
+        return;
+    }
+
     // Only songs in the library are served, and only to someone who knows this launch's secret, so
     // other programs and web pages cannot read files through this port.
-    let target = raw_target.split('?').next().unwrap_or("/");
     let song = target
         .trim_start_matches('/')
         .split_once('/')
@@ -362,17 +369,31 @@ fn show_in_folder(state: State<'_, Momento>, id: Option<String>, folder: Option<
     Ok(())
 }
 
+fn window_from_config<'a>(app: &'a AppHandle, label: &str) -> tauri::Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
+    let config = app.config().app.windows.iter().find(|w| w.label == label).expect("window config");
+    WebviewWindowBuilder::from_config(app, config)
+}
+
+/// The island gets its window, and the browser process behind it, the first time it is shown.
+fn island_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(win) = app.get_webview_window("island") {
+        return Ok(win);
+    }
+    let built = window_from_config(app, "island").and_then(|b| b.build());
+    // Two requests can arrive together. The one that loses uses the winner's window.
+    built.or_else(|e| app.get_webview_window("island").ok_or(e.to_string()))
+}
+
+// Async because building a window from an ordinary command locks up on Windows.
 #[tauri::command]
-fn show_island(
+async fn show_island(
     app: AppHandle,
     caller: WebviewWindow,
     mode: Option<String>,
     reposition: Option<bool>,
     dpr: Option<f64>,
 ) -> Result<(), String> {
-    let win = app
-        .get_webview_window("island")
-        .ok_or_else(|| "Island window not found".to_string())?;
+    let win = island_window(&app)?;
     let m = mode.as_deref().unwrap_or("compact");
     let (w, h) = dimensions_for_mode(m);
     // The desktop's text-size setting zooms the page but not the window. The caller's
@@ -471,6 +492,13 @@ pub fn run() {
     if std::env::var_os("GDK_BACKEND").is_none() && std::env::var_os("DISPLAY").is_some() {
         std::env::set_var("GDK_BACKEND", "x11");
     }
+    // YouTube prefers AV1, which some graphics drivers claim to decode and then fail at, leaving the
+    // video stuck. It is shown small, so decoding it in software is cheap.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("GST_PLUGIN_FEATURE_RANK").is_none() {
+        let decoders = ["vaav1dec", "vaapiav1dec", "qsvav1dec", "msdkav1dec", "nvav1dec"];
+        std::env::set_var("GST_PLUGIN_FEATURE_RANK", decoders.map(|d| format!("{d}:NONE")).join(","));
+    }
 
     tauri::Builder::default()
         // Must be first. A second launch brings the first window forward instead.
@@ -491,8 +519,8 @@ pub fn run() {
 
             // The page draws its own title bar (web/js/components/window-bar.js). macOS keeps its
             // native buttons over the page, set in tauri.conf.json.
-            let config = app.config().app.windows.iter().find(|w| w.label == "main").expect("main window config");
-            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+            let window = window_from_config(app.handle(), "main")?
+                .initialization_script_for_all_frames(include_str!("low-data.js"));
             #[cfg(not(target_os = "macos"))]
             let window = window.decorations(false);
             #[cfg(target_os = "linux")]

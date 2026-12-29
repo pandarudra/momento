@@ -24,6 +24,10 @@ export const STORAGE_KEYS = {
   SORT_DIR: 'momento.sortDir',
   AUTO_ISLAND: 'momento.autoIsland',
   ISLAND_STAYS: 'momento.islandStays',
+  SOUND: 'momento.sound',
+  YOUTUBE: 'momento.youtube',
+  YOUTUBE_KEY: 'momento.youtubeKey',
+  SHOW_VIDEO: 'momento.showVideo',
 };
 
 export const REPEAT_MODES = {

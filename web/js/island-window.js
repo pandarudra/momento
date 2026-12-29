@@ -32,8 +32,11 @@ const view = new IslandView(document.getElementById('island-root'), {
   onDrag: () => tauri?.window?.getCurrentWindow().startDragging(),
 });
 
-tauri?.event?.listen('momento://island-state', ({ payload }) => {
-  if (!payload) return;
+await tauri?.event?.listen('momento://island-state', ({ payload }) => {
+  if (!('title' in payload)) {
+    view.setTime(payload.currentTime, payload.duration);
+    return;
+  }
   const { theme, artHue, artChroma, artworkDataUrl, currentTime, duration, windowClosed, ...rest } = payload;
   const root = document.documentElement;
   root.dataset.theme = theme || DEFAULT_THEME;

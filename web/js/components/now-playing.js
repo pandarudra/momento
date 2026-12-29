@@ -5,7 +5,7 @@ import { renderScrubber, setScrubber } from '../utils/scrubber.js';
 import { renderArtwork, renderSleeve } from './artwork.js';
 
 export class NowPlayingView {
-  constructor({ player, library, state, bus, onToggleQueue }) {
+  constructor({ player, library, state, bus, onToggleQueue, onToggleVideo }) {
     this.player = player;
     this.library = library;
     this.state = state;
@@ -21,7 +21,7 @@ export class NowPlayingView {
     state.subscribe(['currentTrackId', 'tracks', 'queue', 'queueIndex'], () => {
       if (state.get('isNowPlayingOpen')) this.render();
     });
-    state.subscribe(['isPlaying', 'volume', 'muted', 'shuffle', 'repeat', 'favorites'], () => {
+    state.subscribe(['isPlaying', 'volume', 'muted', 'shuffle', 'repeat', 'favorites', 'showVideo'], () => {
       if (state.get('isNowPlayingOpen')) this.sync();
     });
     state.subscribe('isNowPlayingOpen', () => {
@@ -43,6 +43,7 @@ export class NowPlayingView {
     const actions = {
       close: () => this.close(),
       queue: onToggleQueue,
+      video: onToggleVideo,
       play: () => player.togglePlay(),
       next: () => player.next(false),
       prev: () => player.previous(),
@@ -108,6 +109,8 @@ export class NowPlayingView {
     toggle('repeat', repeat !== REPEAT_MODES.OFF).innerHTML = icon(repeat === REPEAT_MODES.ONE ? 'repeatOne' : 'repeat');
     const fav = toggle('favorite', isFav);
     if (fav) fav.innerHTML = icon(isFav ? 'heartFilled' : 'heart');
+    const video = $('[data-np="video"] span');
+    if (video) video.textContent = get('showVideo') ? 'Hide video' : 'Show video';
     $('[data-np="mute"]').innerHTML = icon(muted ? 'volumeMute' : 'volume');
     setScrubber($('[data-np-vol]'), get('muted') ? 0 : get('volume'), 1, { time: false });
   }
@@ -126,11 +129,14 @@ export class NowPlayingView {
     const focused = this.el.contains(document.activeElement) ? document.activeElement.dataset.np : null;
 
     this.el.innerHTML = `
-      <div class="now-playing__backdrop" ${track?.artworkUrl ? `style="background-image:url('${track.artworkUrl}')"` : ''}></div>
+      <div class="now-playing__backdrop" ${track?.thumbUrl ? `style="background-image:url('${track.thumbUrl}')"` : ''}></div>
 
       <header class="now-playing__header" data-tauri-drag-region="deep">
         <button type="button" class="icon-btn icon-btn--lg" data-np="close" aria-label="Close Now Playing" title="Close (Esc)">${icon('chevronDown')}</button>
-        <button type="button" class="btn btn--ghost" data-np="queue">${icon('queue')} <span>Queue</span></button>
+        <div class="now-playing__tools">
+          ${track?.youtubeId ? `<button type="button" class="btn btn--ghost" data-np="video">${icon('video')} <span></span></button>` : ''}
+          <button type="button" class="btn btn--ghost" data-np="queue">${icon('queue')} <span>Queue</span></button>
+        </div>
       </header>
 
       <div class="now-playing__content">
@@ -171,7 +177,7 @@ export class NowPlayingView {
                     .map(
                       ({ track: t, pos }) => `
                     <button type="button" class="queue-item" data-np-jump="${pos}">
-                      ${renderArtwork(t.artworkUrl, t.title, { className: 'queue-item__art' })}
+                      ${renderArtwork(t.thumbUrl, t.title, { className: 'queue-item__art' })}
                       <span class="truncate">${escapeHtml(t.title)}</span>
                       <span class="tnum muted">${formatDuration(t.duration)}</span>
                     </button>`

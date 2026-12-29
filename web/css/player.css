@@ -138,7 +138,7 @@
   justify-content: center;
   z-index: var(--z-island);
   pointer-events: none;
-  transition: transform 520ms var(--ease-spring), opacity 200ms ease, visibility 0ms;
+  transition: transform 260ms var(--ease-spring), opacity 120ms ease, visibility 0ms;
 }
 
 .island-host .island {
@@ -149,7 +149,7 @@
   transform: translateY(-80px) scale(0.5);
   opacity: 0;
   visibility: hidden;
-  transition: transform 300ms ease-in, opacity 200ms ease 100ms, visibility 0ms 300ms;
+  transition: transform 150ms ease-in, opacity 100ms ease 50ms, visibility 0ms 150ms;
 }
 
 /* Queue Drawer */
@@ -247,13 +247,13 @@ button.queue-item {
   overflow: hidden;
   visibility: hidden;
   transform: translateY(100%);
-  transition: transform 460ms cubic-bezier(0.3, 0.8, 0.2, 1), visibility 0ms 460ms;
+  transition: transform 220ms cubic-bezier(0.3, 0.8, 0.2, 1), visibility 0ms 220ms;
 }
 
 .now-playing.is-open {
   visibility: visible;
   transform: none;
-  transition: transform 460ms cubic-bezier(0.3, 0.8, 0.2, 1), visibility 0ms;
+  transition: transform 220ms cubic-bezier(0.3, 0.8, 0.2, 1), visibility 0ms;
 }
 
 .now-playing__backdrop {
@@ -349,4 +349,162 @@ button.queue-item {
 
 .now-playing .muted {
   color: var(--text-secondary);
+}
+
+/* Equalizer */
+.equalizer {
+  max-width: 580px;
+}
+
+.equalizer__top,
+.equalizer__switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.equalizer__bands {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+
+.eq-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+/* The app's slider, turned on its end. */
+.eq-band__slide {
+  position: relative;
+  width: 24px;
+  height: 160px;
+}
+
+.eq-band__slide .scrubber {
+  position: absolute;
+  top: 68px;
+  left: -68px;
+  width: 160px;
+  height: 24px;
+  transform: rotate(-90deg);
+}
+
+.equalizer .scrubber__thumb {
+  transform: none;
+}
+
+/* Zero is in the middle, so fill from there in either direction. */
+.is-centred .scrubber__fill {
+  transform: translateX(50%) scaleX(calc(var(--p) - 0.5));
+}
+
+.equalizer__dials {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.eq-dial {
+  display: grid;
+  grid-template-columns: 64px 1fr 76px;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.eq-dial > :last-child {
+  text-align: right;
+}
+
+.equalizer.is-off :is(.equalizer__bands, .eq-dial--preamp, .eq-dial--balance) .scrubber {
+  --fill: var(--text-muted);
+}
+
+/* The video of a YouTube song. The sound plays without it, so it shows only when asked for. */
+.youtube-frame {
+  position: fixed;
+  right: var(--space-5);
+  bottom: calc(var(--player-bar-height) + var(--space-4));
+  width: 356px;
+  height: 200px;
+  visibility: hidden;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: #000;
+  box-shadow: var(--shadow-lg);
+  z-index: calc(var(--z-now-playing) + 1);
+  transition: right var(--dur-slow) var(--ease-ui), bottom var(--dur-base) var(--ease-ui);
+}
+
+[data-video] .youtube-frame {
+  visibility: visible;
+}
+
+body:has(.app-shell.is-player-minimized) .youtube-frame {
+  bottom: var(--space-5);
+}
+
+body:has(.queue-drawer.is-open) .youtube-frame {
+  right: calc(min(380px, 100vw - 376px) + var(--space-5));
+}
+
+/* In Now Playing the controls are on the right, so the video goes by the cover. */
+body:has(.now-playing.is-open) .youtube-frame {
+  right: auto;
+  left: var(--gutter);
+  bottom: var(--space-5);
+}
+
+[data-video] body:has(.youtube-frame) :is(.main-scroll, .queue-drawer__body) {
+  padding-bottom: 240px;
+}
+
+[data-video] body:has(.youtube-frame) .toast-stack {
+  bottom: calc(var(--player-bar-height) + 200px + var(--space-8));
+}
+
+@media (max-width: 768px) {
+  .youtube-frame {
+    right: var(--space-3);
+    bottom: calc(var(--player-bar-height) + var(--mobile-nav-height) + var(--space-3));
+    max-width: calc(100vw - 2 * var(--space-3));
+  }
+
+  body:has(.app-shell.is-player-minimized) .youtube-frame {
+    bottom: calc(var(--mobile-nav-height) + var(--space-3));
+  }
+
+  body:has(.queue-drawer.is-open) .youtube-frame {
+    right: var(--space-3);
+  }
+
+  [data-video] body:has(.youtube-frame) .toast-stack {
+    bottom: calc(var(--player-bar-height) + var(--mobile-nav-height) + 200px + var(--space-6));
+  }
+}
+
+/* One column: the video takes the cover's place. Last, to win over the rules above. */
+@media (max-width: 860px) {
+  body:has(.now-playing.is-open) .youtube-frame {
+    top: 72px;
+    bottom: auto;
+    left: max(var(--space-3), 50vw - 178px);
+  }
+
+  [data-video] body:has(.youtube-frame) .now-playing__content {
+    margin-top: 208px;
+    padding-top: var(--space-4);
+  }
+
+  [data-video] body:has(.youtube-frame) .now-playing .sleeve {
+    display: none;
+  }
+}
+
+.now-playing__tools {
+  display: flex;
 }

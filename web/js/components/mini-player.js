@@ -40,7 +40,9 @@ export class DynamicIslandPlayer {
       ['isPlayerMinimized', 'isFloatingPipOpen', 'islandMode', 'islandStyle', 'currentTrackId', 'isPlaying', 'shuffle', 'repeat', 'tracks'],
       () => this.render()
     );
-    bus.on('player:time', ({ currentTime, duration }) => this.view.setTime(currentTime, duration));
+    bus.on('player:time', ({ currentTime, duration }) => {
+      if (this.visible) this.view.setTime(currentTime, duration);
+    });
 
     // Tap elsewhere, or press Escape, to fold the expanded card back into a pill.
     const fold = () => {

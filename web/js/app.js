@@ -4,6 +4,7 @@ import { EventBus } from './core/event-bus.js';
 import { PlayerController } from './core/player-controller.js';
 import { StateManager } from './core/state-manager.js';
 import { ContextMenu } from './components/context-menu.js';
+import { EqualizerPanel } from './components/equalizer-panel.js';
 import { DynamicIslandPlayer } from './components/mini-player.js';
 import { ModalDialog } from './components/modal.js';
 import { NowPlayingView } from './components/now-playing.js';
@@ -24,9 +25,25 @@ import { MediaSessionService } from './services/media-session.js';
 import { FloatingIslandPiP } from './services/floating-island-pip.js';
 import { MusicLibrary } from './services/music-library.js';
 import { storageService } from './services/storage-service.js';
+import { checkKey, parseYouTubeLink } from './services/youtube.js';
 import { THEMES, resolveFinish, resolveTheme } from './themes.js';
+import { debounce } from './utils/debounce.js';
 import { icon } from './utils/icons.js';
 import { registerKeyboardShortcuts } from './utils/keyboard-shortcuts.js';
+
+/** Changes that only some pages show. Any other change redraws whichever page is open. */
+const SHOWN_ON = {
+  playCounts: ['home', 'settings'],
+  recentlyPlayed: ['home', 'recent', 'artist', 'settings'],
+  playlists: ['home', 'playlists', 'playlist'],
+  favorites: ['favorites'],
+  folders: ['settings'],
+  isCheckingLibrary: ['settings'],
+  version: ['settings'],
+  showVideo: ['settings'],
+  youtubeKey: ['settings'],
+  theme: [],
+};
 
 class MomentoApp {
   constructor() {
@@ -63,6 +80,7 @@ class MomentoApp {
       version: '',
       libraryError: '',
       libraryFilter: '',
+      listPage: 1,
       sortBy: storageService.getString(STORAGE_KEYS.SORT_BY, 'title'),
       sortDir: storageService.getString(STORAGE_KEYS.SORT_DIR, 'asc'),
       viewMode: storageService.getString(STORAGE_KEYS.VIEW_MODE, 'list'),
@@ -72,6 +90,8 @@ class MomentoApp {
       islandStyle: resolveFinish(storageService.getString(STORAGE_KEYS.ISLAND_STYLE, '')),
       autoIsland: storageService.get(STORAGE_KEYS.AUTO_ISLAND, true),
       islandStays: storageService.get(STORAGE_KEYS.ISLAND_STAYS, true),
+      showVideo: storageService.get(STORAGE_KEYS.SHOW_VIDEO, false),
+      youtubeKey: storageService.getString(STORAGE_KEYS.YOUTUBE_KEY, ''),
       isQueueOpen: false,
       isNowPlayingOpen: false,
       isFloatingPipOpen: false,
@@ -106,6 +126,7 @@ class MomentoApp {
       state: this.state,
       bus: this.bus,
       onToggleQueue: () => this.queueDrawer.toggle(),
+      onToggleVideo: () => this.setShowVideo(!this.state.get('showVideo')),
     });
 
     this.miniPlayer = new DynamicIslandPlayer({
@@ -133,6 +154,8 @@ class MomentoApp {
       onNewPlaylistWithTrack: (trackId) => this.handleCreatePlaylist([trackId]),
     });
 
+    this.equalizerPanel = new EqualizerPanel({ engine: this.engine, player: this.player });
+
     this.playerBar = new PlayerBar({
       player: this.player,
       library: this.library,
@@ -140,10 +163,13 @@ class MomentoApp {
       bus: this.bus,
       onOpenNowPlaying: () => this.nowPlaying.open(),
       onToggleQueue: () => this.queueDrawer.toggle(),
+      onOpenEqualizer: () => this.equalizerPanel.open(),
+      onToggleVideo: () => this.setShowVideo(!this.state.get('showVideo')),
       onMinimizeToIsland: () => this.setPlayerMinimized(true),
     });
 
     this.applyTheme(theme);
+    this.setShowVideo(this.state.get('showVideo'));
     this.mountShell();
     mountWindowBar();
     this.bindInteractions();
@@ -211,6 +237,8 @@ class MomentoApp {
         'folders',
         'isCheckingLibrary',
         'version',
+        'showVideo',
+        'youtubeKey',
       ],
       (_, changed) => {
         const navDirty = changed.some((k) =>
@@ -219,10 +247,9 @@ class MomentoApp {
         if (navDirty) {
           this.renderChrome();
         }
-        const themeOnly = changed.length === 1 && changed[0] === 'theme';
-        if (!themeOnly) {
-          this.renderWorkspace();
-        }
+        const route = this.state.get('route');
+        if (changed.some((k) => !SHOWN_ON[k] || SHOWN_ON[k].includes(route))) this.renderWorkspace();
+        else if (changed.includes('favorites')) this.syncFavoritesInDom();
       }
     );
 
@@ -246,7 +273,8 @@ class MomentoApp {
     const currentId = this.state.get('currentTrackId');
     const isPlaying = Boolean(this.state.get('isPlaying'));
 
-    this.mainScroll.querySelectorAll('.song-row').forEach((row) => {
+    const rows = `.song-row.is-playing, .song-row[data-track-id="${CSS.escape(currentId)}"]`;
+    this.mainScroll.querySelectorAll(rows).forEach((row) => {
       const isCurrent = row.dataset.trackId === currentId;
       row.classList.toggle('is-playing', isCurrent);
       const eq = row.querySelector('.song-row__eq');
@@ -262,6 +290,18 @@ class MomentoApp {
       stage.querySelector('.pp').classList.toggle('is-playing', on);
       stage.querySelector('[data-stage-label]').textContent = on ? 'Pause' : 'Play';
     }
+  }
+
+  syncFavoritesInDom() {
+    const favorites = new Set(this.state.get('favorites'));
+    this.mainScroll.querySelectorAll('.song-row [data-action="toggle-favorite"]').forEach((btn) => {
+      const on = favorites.has(btn.dataset.trackId);
+      if (btn.classList.contains('is-active') === on) return;
+      btn.classList.toggle('is-active', on);
+      btn.title = on ? 'Remove from favorites' : 'Add to favorites';
+      btn.setAttribute('aria-label', btn.title);
+      btn.innerHTML = icon(on ? 'heartFilled' : 'heart');
+    });
   }
 
   syncShellClasses() {
@@ -309,6 +349,25 @@ class MomentoApp {
     storageService.set(STORAGE_KEYS.AUTO_ISLAND, on);
   }
 
+  setShowVideo(on) {
+    this.state.setState({ showVideo: Boolean(on) });
+    storageService.set(STORAGE_KEYS.SHOW_VIDEO, Boolean(on));
+    document.documentElement.toggleAttribute('data-video', Boolean(on));
+  }
+
+  async addYouTubeKey() {
+    const key = await this.modal.prompt({
+      title: 'Search YouTube',
+      label: 'Your Google API key',
+      placeholder: 'AIza…',
+      confirmText: 'Save',
+      maxLength: 200,
+      check: (value) =>
+        /^[\w.-]{20,}$/.test(value) ? checkKey(value).then(() => '', (err) => err.message) : "That doesn't look like a Google API key",
+    });
+    if (key) this.library.setYouTubeKey(key);
+  }
+
   setIslandStays(on) {
     this.state.setState({ islandStays: on });
     storageService.set(STORAGE_KEYS.ISLAND_STAYS, on);
@@ -316,7 +375,20 @@ class MomentoApp {
 
   async addMusic() {
     const source = await this.modal.chooseSource(this.library.isTauri());
-    if (source) this.library.addMusic({ folder: source === 'folder' });
+    if (source === 'youtube') this.addYouTube();
+    else if (source) this.library.addMusic({ folder: source === 'folder' });
+  }
+
+  async addYouTube() {
+    const link = await this.modal.prompt({
+      title: 'Add from YouTube',
+      label: 'Link to a video or playlist, from YouTube or YouTube Music',
+      placeholder: 'https://music.youtube.com/watch?v=…',
+      confirmText: 'Add',
+      maxLength: 500,
+      check: (value) => (parseYouTubeLink(value) ? '' : "That isn't a link to a YouTube video or playlist"),
+    });
+    if (link) this.library.addYouTube(link);
   }
 
   /** Feeds the Cover theme. Runs for every theme so switching to Cover is instant. */
@@ -340,7 +412,7 @@ class MomentoApp {
   }
 
   navigate(route, routeParam = '') {
-    this.state.setState({ route, routeParam, libraryFilter: '' });
+    this.state.setState({ route, routeParam, libraryFilter: '', listPage: 1 });
     if (this.mainScroll) this.mainScroll.scrollTop = 0;
   }
 
@@ -363,6 +435,7 @@ class MomentoApp {
 
     const st = this.state.getState();
     const { route, routeParam } = st;
+    const page = `${route}/${routeParam}`;
     let html = '';
 
     if (route === 'home') {
@@ -411,7 +484,6 @@ class MomentoApp {
     }
 
     // Only animate arriving on a page, not every update to it.
-    const page = `${route}/${routeParam}`;
     if (page === this.renderedPage) html = html.replace(' animate-view', '');
     this.renderedPage = page;
     this.mainScroll.innerHTML = html;
@@ -423,12 +495,18 @@ class MomentoApp {
     }
   }
 
+  checkPlaylistName(name, ownId = '') {
+    const taken = this.state.get('playlists').some((p) => p.id !== ownId && p.name.toLowerCase() === name.toLowerCase());
+    return taken ? 'You already have a playlist with that name' : '';
+  }
+
   async handleCreatePlaylist(initialTrackIds = []) {
     const name = await this.modal.prompt({
       title: 'New playlist',
       label: 'Name',
       placeholder: 'Late Night Rotation',
       confirmText: 'Create',
+      check: (value) => this.checkPlaylistName(value),
     });
     if (!name) return;
     const pl = this.library.createPlaylist(name, initialTrackIds);
@@ -445,6 +523,7 @@ class MomentoApp {
       label: 'New name',
       initialValue: pl.name,
       confirmText: 'Save',
+      check: (value) => this.checkPlaylistName(value, playlistId),
     });
     if (name) this.library.renamePlaylist(playlistId, name);
   }
@@ -535,6 +614,12 @@ class MomentoApp {
           this.searchOverlay.open();
         } else if (act === 'add-music') {
           this.addMusic();
+        } else if (act === 'open-equalizer') {
+          this.equalizerPanel.open();
+        } else if (act === 'add-youtube-key') {
+          this.addYouTubeKey();
+        } else if (act === 'remove-youtube-key') {
+          this.library.setYouTubeKey('');
         } else if (act === 'locate-track') {
           this.library.locateTrack(actionBtn.dataset.trackId);
         } else if (act === 'remove-track') {
@@ -554,7 +639,7 @@ class MomentoApp {
           this.handleCreatePlaylist([]);
         } else if (act === 'toggle-sort-dir') {
           const nextDir = this.state.get('sortDir') === 'asc' ? 'desc' : 'asc';
-          this.state.setState({ sortDir: nextDir });
+          this.state.setState({ sortDir: nextDir, listPage: 1 });
           storageService.setString(STORAGE_KEYS.SORT_DIR, nextDir);
         } else if (act === 'toggle-favorite') {
           e.stopPropagation();
@@ -572,6 +657,14 @@ class MomentoApp {
           const { playlistId, trackId, step } = actionBtn.dataset;
           this.library.moveTrackInPlaylist(playlistId, trackId, Number(step));
         }
+        return;
+      }
+
+      const pageBtn = e.target.closest('[data-list-page]');
+      if (pageBtn) {
+        this.state.setState({ listPage: Number(pageBtn.dataset.listPage) });
+        this.renderWorkspace();
+        this.mainScroll.querySelector('.pager').previousElementSibling.scrollIntoView({ behavior: 'instant' });
         return;
       }
 
@@ -686,16 +779,17 @@ class MomentoApp {
     });
 
     // Library filter and sort inputs
+    const redrawSoon = debounce(() => this.renderWorkspace(), 100);
     this.root.addEventListener('input', (e) => {
       if (e.target.matches('[data-library-filter]')) {
-        this.state.setState({ libraryFilter: e.target.value });
-        this.renderWorkspace();
+        this.state.setState({ libraryFilter: e.target.value, listPage: 1 });
+        redrawSoon();
       }
     });
 
     this.root.addEventListener('change', (e) => {
       if (e.target.matches('[data-library-sort]')) {
-        this.state.setState({ sortBy: e.target.value });
+        this.state.setState({ sortBy: e.target.value, listPage: 1 });
         storageService.setString(STORAGE_KEYS.SORT_BY, e.target.value);
       } else if (e.target.name === 'theme') {
         const card = e.target.closest('.theme-card').getBoundingClientRect();
@@ -704,6 +798,8 @@ class MomentoApp {
         this.setIslandFinish(e.target.value);
       } else if (e.target.id === 'auto-island') {
         this.setAutoIsland(e.target.checked);
+      } else if (e.target.id === 'show-video') {
+        this.setShowVideo(e.target.checked);
       } else if (e.target.id === 'island-stays') {
         this.setIslandStays(e.target.checked);
       }

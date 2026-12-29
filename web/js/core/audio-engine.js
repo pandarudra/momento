@@ -1,15 +1,34 @@
+import { STORAGE_KEYS } from '../config.js';
+import { storageService } from '../services/storage-service.js';
+import { isYouTubeSrc } from '../services/youtube.js';
+import { debounce } from '../utils/debounce.js';
+import { Equalizer, cleanSound } from './equalizer.js';
+import { YouTubePlayer } from './youtube-player.js';
+
+/** Plays one song at a time, from a file or from YouTube. `media` is whichever of the two is in use. */
 export class AudioEngine {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'metadata';
+    this.audio.crossOrigin = 'anonymous'; // or the equalizer would get silence from the local server
+    this.youtube = new YouTubePlayer();
+    this.media = this.audio;
+    this.src = '';
+    this.volume = 1;
+    this.muted = false;
     this.handlers = new Map();
-    this.bindAudioEvents();
+    this.bindEvents(this.audio);
+    this.bindEvents(this.youtube);
+
+    this.equalizer = new Equalizer(this.audio);
+    this.saveSound = debounce(() => storageService.set(STORAGE_KEYS.SOUND, this.sound));
+    this.setSound(storageService.get(STORAGE_KEYS.SOUND));
   }
 
-  bindAudioEvents() {
+  bindEvents(media) {
     const forward = (eventName, getter) => {
-      this.audio.addEventListener(eventName, () => {
-        this.emit(eventName, getter ? getter() : undefined);
+      media.addEventListener(eventName, () => {
+        if (media === this.media) this.emit(eventName, getter ? getter() : undefined);
       });
     };
 
@@ -19,7 +38,7 @@ export class AudioEngine {
     forward('waiting');
     forward('playing');
     forward('timeupdate', () => ({
-      currentTime: this.audio.currentTime || 0,
+      currentTime: media.currentTime || 0,
       duration: this.getDuration(),
     }));
     forward('loadedmetadata', () => ({
@@ -28,17 +47,18 @@ export class AudioEngine {
     forward('durationchange', () => ({
       duration: this.getDuration(),
     }));
-    this.audio.addEventListener('error', () => {
-      const code = this.audio.error?.code || 0;
+    forward('error', () => {
+      const code = media.error?.code || 0;
       const reason =
-        code === 4
+        media.error?.reason ||
+        (code === 4
           ? 'The file could not be opened, or its format is not supported here.'
           : code === 2
             ? 'Reading the file was interrupted.'
             : code === 3
               ? 'The file looks damaged.'
-              : 'Something went wrong with the file.';
-      this.emit('error', { code, message: reason });
+              : 'Something went wrong with the file.');
+      return { code, message: reason };
     });
   }
 
@@ -56,35 +76,42 @@ export class AudioEngine {
 
   load(src, startTime = 0) {
     if (!src) return;
-    const isSameSrc = this.audio.getAttribute('src') === src;
-    if (!isSameSrc) {
-      this.audio.src = src;
-      this.audio.load();
+    if (src !== this.src) {
+      const media = isYouTubeSrc(src) ? this.youtube : this.audio;
+      const last = this.media;
+      this.media = media; // first, so nobody hears the old one being put away
+      if (last !== media) this.clear(last);
+      this.src = src;
+      media.src = src;
+      media.load();
     }
-    if (startTime > 0) {
-      const applySeek = () => {
-        if (Number.isFinite(this.audio.duration) && startTime < this.audio.duration) {
-          this.audio.currentTime = startTime;
-        }
-      };
-      if (this.audio.readyState >= 1) {
-        applySeek();
-      } else {
-        this.audio.addEventListener('loadedmetadata', applySeek, { once: true });
-      }
+    if (startTime <= 0) return;
+    if (this.media === this.youtube) {
+      this.youtube.currentTime = startTime;
+      return;
     }
+    const applySeek = () => {
+      if (this.src === src && startTime < this.audio.duration) this.audio.currentTime = startTime;
+    };
+    if (this.audio.readyState >= 1) applySeek();
+    else this.audio.addEventListener('loadedmetadata', applySeek, { once: true });
   }
 
   unload() {
-    this.audio.pause();
-    this.audio.removeAttribute('src');
-    this.audio.load();
+    this.src = '';
+    this.clear(this.media);
+  }
+
+  clear(media) {
+    media.pause();
+    media.removeAttribute('src');
+    media.load();
   }
 
   async play() {
-    if (!this.audio.src) return false;
+    if (!this.src) return false;
     try {
-      await this.audio.play();
+      await this.media.play();
       return true;
     } catch (err) {
       this.emit('playBlocked', err);
@@ -93,36 +120,50 @@ export class AudioEngine {
   }
 
   pause() {
-    this.audio.pause();
+    this.media.pause();
   }
 
   seek(seconds) {
     if (!Number.isFinite(seconds)) return;
     const dur = this.getDuration();
     const clamped = dur > 0 ? Math.max(0, Math.min(seconds, dur)) : Math.max(0, seconds);
-    this.audio.currentTime = clamped;
+    this.media.currentTime = clamped;
   }
 
   setVolume(value) {
     const clamped = Math.max(0, Math.min(1, Number(value) || 0));
-    this.audio.volume = clamped;
+    this.volume = clamped;
+    this.equalizer.setVolume(clamped, this.muted);
+    this.youtube.setVolume(clamped);
   }
 
   setMuted(muted) {
-    this.audio.muted = Boolean(muted);
+    this.muted = Boolean(muted);
+    this.equalizer.setVolume(this.volume, this.muted);
+    this.youtube.setMuted(this.muted);
+  }
+
+  /** Changes some of the equalizer's settings (see cleanSound) and remembers them. */
+  setSound(patch) {
+    this.sound = cleanSound({ ...this.sound, ...patch });
+    this.saveSound();
+    this.equalizer.apply(this.sound);
+    // Loading a song puts playbackRate back to the default, so set both.
+    this.audio.defaultPlaybackRate = this.audio.playbackRate = this.sound.speed;
+    this.youtube.setSpeed(this.sound.speed);
   }
 
   getDuration() {
-    return Number.isFinite(this.audio.duration) && this.audio.duration > 0
-      ? this.audio.duration
+    return Number.isFinite(this.media.duration) && this.media.duration > 0
+      ? this.media.duration
       : 0;
   }
 
   getCurrentTime() {
-    return Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+    return Number.isFinite(this.media.currentTime) ? this.media.currentTime : 0;
   }
 
   isPaused() {
-    return this.audio.paused;
+    return this.media.paused;
   }
 }

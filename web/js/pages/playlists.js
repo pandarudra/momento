@@ -105,9 +105,7 @@ export function renderPlaylistDetailPage({ state, library, playlistId }) {
       </header>
 
       ${renderSongList(tracks, {
-        currentTrackId: state.currentTrackId,
-        isPlaying: state.isPlaying,
-        favorites: state.favorites,
+        state,
         playlistId: playlist.id,
         emptyMessage: 'This playlist is empty. Add songs below or from any track menu.',
       })}

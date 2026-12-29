@@ -2,6 +2,7 @@ import { AUDIO_EXTENSIONS, MANIFEST_URL, STORAGE_KEYS } from '../config.js';
 import { cleanTitleFromFilename } from '../utils/format-time.js';
 import { extractTrackMetadata } from './metadata-service.js';
 import { storageService } from './storage-service.js';
+import { listPlaylist, lookUpVideo, parseYouTubeLink } from './youtube.js';
 
 function isSupportedAudioFile(name) {
   const idx = name.lastIndexOf('.');
@@ -28,7 +29,23 @@ function newTrack({ id, cacheKey, src, filename, path = '', addedAt, rev = 0, mi
     trackNumber: null,
     duration: 0,
     artworkUrl: '',
+    thumbUrl: '', // the same cover for small places
     metadataLoaded: false,
+  };
+}
+
+/** A YouTube video as a song. `page` is where web/youtube.html is served. */
+function newYouTubeTrack({ id, title, artist, addedAt, duration = 0 }, page) {
+  return {
+    ...newTrack({ id: `youtube:${id}`, cacheKey: `youtube:${id}`, src: `${page}#v=${id}`, filename: title, addedAt }),
+    youtubeId: id,
+    title,
+    artist,
+    album: 'YouTube',
+    duration,
+    artworkUrl: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+    thumbUrl: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+    metadataLoaded: true,
   };
 }
 
@@ -46,6 +63,19 @@ export class MusicLibrary {
     this.state = stateManager;
     this.bus = eventBus;
     this.reading = new Set();
+    this.youtubePage = './youtube.html';
+    this.known = {};
+  }
+
+  /** What `make` works out from the songs, kept until the songs change. */
+  fromTracks(name, make) {
+    const tracks = this.state.get('tracks');
+    if (this.known.tracks !== tracks) this.known = { tracks };
+    return (this.known[name] ??= make(tracks));
+  }
+
+  byId() {
+    return this.fromTracks('byId', (tracks) => new Map(tracks.map((t) => [t.id, t])));
   }
 
   isTauri() {
@@ -70,7 +100,7 @@ export class MusicLibrary {
     const playCounts = storageService.get(STORAGE_KEYS.PLAY_COUNTS, {});
     this.state.setState({
       favorites: list(STORAGE_KEYS.FAVORITES),
-      playlists: list(STORAGE_KEYS.PLAYLISTS),
+      playlists: list(STORAGE_KEYS.PLAYLISTS).filter((p) => p?.id && typeof p.name === 'string' && Array.isArray(p.trackIds)),
       recentlyPlayed: list(STORAGE_KEYS.RECENTLY_PLAYED),
       playCounts: playCounts && typeof playCounts === 'object' ? playCounts : {},
     });
@@ -94,7 +124,9 @@ export class MusicLibrary {
     const lib = await this.ask('get_library');
     if (!lib) return;
     const known = new Map(this.state.get('tracks').map((t) => [t.id, t]));
-    const tracks = lib.tracks.map((item) => {
+    // By name rather than number: record labels' videos refuse to play from 127.0.0.1.
+    this.youtubePage = `http://localhost:${new URL(lib.media).port}/youtube`;
+    const files = lib.tracks.map((item) => {
       const old = known.get(item.id);
       if (!old || old.rev !== item.rev) {
         const version = item.rev ? `:${item.rev}` : '';
@@ -108,12 +140,76 @@ export class MusicLibrary {
       const title = old.untitled ? cleanTitleFromFilename(item.filename) : old.title;
       return { ...old, title, filename: item.filename, path: item.path, missing: item.missing };
     });
+    const tracks = [...files, ...this.savedVideos().map((v) => known.get(`youtube:${v.id}`) || newYouTubeTrack(v, this.youtubePage))];
     this.state.setState({ tracks, folders: lib.folders, databasePath: lib.database });
     this.bus.emit('library:loaded');
     this.readTags(tracks.filter((t) => !t.metadataLoaded));
   }
 
+  savedVideos() {
+    const saved = storageService.get(STORAGE_KEYS.YOUTUBE, []);
+    return Array.isArray(saved) ? saved : [];
+  }
+
+  /** Keeps the key that searching YouTube needs. An empty one forgets it. */
+  setYouTubeKey(key) {
+    this.state.setState({ youtubeKey: key });
+    storageService.setString(STORAGE_KEYS.YOUTUBE_KEY, key);
+    this.bus.emit('toast', { message: key ? 'Key saved. Search now finds YouTube songs too' : 'Key removed', duration: 3600 });
+  }
+
+  /** Fills in a length that was only found out by playing the song. */
+  setDuration(id, duration) {
+    const track = this.getTrackById(id);
+    if (!track || track.duration || !duration) return;
+    this.state.setState({ tracks: this.state.get('tracks').map((t) => (t.id === id ? { ...t, duration } : t)) });
+    if (!track.youtubeId) return;
+    storageService.set(STORAGE_KEYS.YOUTUBE, this.savedVideos().map((v) => (v.id === track.youtubeId ? { ...v, duration } : v)));
+  }
+
+  /** Adds the video or playlist behind a pasted link. Only its address and title are kept. */
+  async addYouTube(link) {
+    const say = (message) => this.bus.emit('toast', { message, duration: 4200 });
+    const target = parseYouTubeLink(link);
+    if (!target) return say("That isn't a link to a YouTube video or playlist");
+    try {
+      if (target.list) say('Reading the playlist…');
+      const ids = [...new Set(target.list ? await listPlaylist(this.youtubePage, target.list) : [target.video])];
+      const queue = ids.filter((id) => !this.getTrackById(`youtube:${id}`));
+      const known = ids.length - queue.length;
+      if (queue.length === 0) return say('Already in your library');
+      const found = new Map();
+      let problem;
+      const order = [...queue];
+      const worker = async () => {
+        for (let id = queue.shift(); id; id = queue.shift()) {
+          try {
+            found.set(id, await lookUpVideo(id));
+          } catch (err) {
+            problem = err;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 6 }, worker));
+      if (found.size === 0) throw problem;
+      const now = Date.now();
+      const videos = order.filter((id) => found.has(id)).map((id, i) => ({ ...found.get(id), addedAt: now + i }));
+      const all = new Map([...this.savedVideos(), ...videos].map((v) => [v.id, v]));
+      if (!storageService.set(STORAGE_KEYS.YOUTUBE, [...all.values()])) return say('There is no room left to save more songs');
+      this.addTracks(videos.map((v) => newYouTubeTrack(v, this.youtubePage)));
+      const skipped = order.length - videos.length;
+      say(
+        videos.length === 1 && !skipped
+          ? `Added "${videos[0].title}"`
+          : `Added ${plural(videos.length)}${known ? `. ${known} already here` : ''}${skipped ? `. ${skipped} couldn't be added` : ''}`
+      );
+    } catch (err) {
+      say(err.message);
+    }
+  }
+
   async loadManifest() {
+    this.addTracks(this.savedVideos().map((v) => newYouTubeTrack(v, this.youtubePage)));
     try {
       const res = await fetch(MANIFEST_URL, { cache: 'no-cache' });
       // The manifest is generated per machine and not committed, so a missing one just means an empty library.
@@ -137,7 +233,7 @@ export class MusicLibrary {
 
   /** Reads titles and covers a few files at a time, updating the screen in steps rather than per song. */
   async readTags(tracks) {
-    const queue = tracks.filter((t) => !this.reading.has(t.cacheKey));
+    const queue = tracks.filter((t) => !t.metadataLoaded && !this.reading.has(t.cacheKey));
     queue.forEach((t) => this.reading.add(t.cacheKey));
     let ready = new Map();
     const show = () => {
@@ -158,7 +254,8 @@ export class MusicLibrary {
         const tags = await extractTrackMetadata(track);
         this.reading.delete(track.cacheKey);
         ready.set(track.id, { ...tags, cacheKey: track.cacheKey });
-        if (Date.now() - shownAt > 350) {
+        // Redrawing takes longer the more songs there are, so do it less often.
+        if (Date.now() - shownAt > Math.max(350, this.state.get('tracks').length)) {
           shownAt = Date.now();
           show();
         }
@@ -212,7 +309,10 @@ export class MusicLibrary {
   async removeTrack(trackId) {
     const track = this.getTrackById(trackId);
     if (!track) return;
-    if (this.isTauri()) {
+    if (track.youtubeId) {
+      storageService.set(STORAGE_KEYS.YOUTUBE, this.savedVideos().filter((v) => v.id !== track.youtubeId));
+    }
+    if (this.isTauri() && !track.youtubeId) {
       if ((await this.ask('remove_song', { id: trackId })) === undefined) return;
       await this.refresh();
     } else {
@@ -220,7 +320,7 @@ export class MusicLibrary {
       this.bus.emit('library:loaded');
     }
     this.bus.emit('toast', {
-      message: `Removed "${track.title}"${track.missing ? '' : '. The file is still where it was'}`,
+      message: `Removed "${track.title}"${track.missing || track.youtubeId ? '' : '. The file is still where it was'}`,
       duration: 3600,
     });
   }
@@ -256,11 +356,14 @@ export class MusicLibrary {
   }
 
   getTrackById(id) {
-    return this.state.get('tracks').find((t) => t.id === id) || null;
+    return this.byId().get(id) || null;
   }
 
   getAlbums() {
-    const tracks = this.state.get('tracks');
+    return this.fromTracks('albums', (tracks) => this.findAlbums(tracks));
+  }
+
+  findAlbums(tracks) {
     const map = new Map();
     for (const track of tracks) {
       const albumName = track.album || 'Unknown Album';
@@ -294,7 +397,10 @@ export class MusicLibrary {
   }
 
   getArtists() {
-    const tracks = this.state.get('tracks');
+    return this.fromTracks('artists', (tracks) => this.findArtists(tracks));
+  }
+
+  findArtists(tracks) {
     const map = new Map();
     for (const track of tracks) {
       const name = track.artist || 'Unknown Artist';
@@ -350,14 +456,17 @@ export class MusicLibrary {
     storageService.set(STORAGE_KEYS.PLAY_COUNTS, counts);
   }
 
+  /** The songs with these ids, in that order, minus any no longer here. */
+  pick(ids) {
+    return ids.map((id) => this.byId().get(id)).filter(Boolean);
+  }
+
   getRecentlyPlayedTracks() {
-    const map = new Map(this.state.get('tracks').map((t) => [t.id, t]));
-    return this.state.get('recentlyPlayed').map((id) => map.get(id)).filter(Boolean);
+    return this.pick(this.state.get('recentlyPlayed'));
   }
 
   getFavoriteTracks() {
-    const map = new Map(this.state.get('tracks').map((t) => [t.id, t]));
-    return this.state.get('favorites').map((id) => map.get(id)).filter(Boolean);
+    return this.pick(this.state.get('favorites'));
   }
 
   /** Songs that have been played, most often first. */
@@ -419,7 +528,7 @@ export class MusicLibrary {
 
   /** Swaps a song with the one shown above (-1) or below (+1) it. */
   moveTrackInPlaylist(playlistId, trackId, step) {
-    const here = new Set(this.state.get('tracks').map((t) => t.id));
+    const here = this.byId();
     this.editPlaylist(playlistId, (ids) => {
       const next = [...ids];
       const from = next.indexOf(trackId);
@@ -438,9 +547,7 @@ export class MusicLibrary {
   }
 
   getPlaylistTracks(playlist) {
-    if (!playlist) return [];
-    const map = new Map(this.state.get('tracks').map((t) => [t.id, t]));
-    return playlist.trackIds.map((id) => map.get(id)).filter(Boolean);
+    return this.pick(playlist?.trackIds || []);
   }
 
   savePlaylists(playlists) {

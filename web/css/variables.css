@@ -18,8 +18,6 @@
   --text-base: 0.9375rem;  /* 15px */
   --text-md: 1.0625rem;    /* 17px */
   --text-lg: 1.25rem;      /* 20px */
-  --text-xl: 1.625rem;     /* 26px */
-  --text-2xl: 2.25rem;     /* 36px */
   --text-hero: clamp(2.5rem, 5.4vw, 5rem);
 
   /* Layout dimensions */
@@ -31,16 +29,13 @@
   --gutter: 32px;
 
   /* Animation tokens */
-  --dur-fast: 110ms;
-  --dur-base: 175ms;
-  --dur-slow: 260ms;
-  --dur-enter: 380ms;
+  --dur-fast: 80ms;
+  --dur-base: 130ms;
+  --dur-slow: 180ms;
   --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* Z-index layers */
-  --z-base: 1;
   --z-sticky: 20;
   --z-player: 40;
   --z-drawer: 60;

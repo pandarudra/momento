@@ -26,6 +26,24 @@ const row = (label, note, control) => `
     ${control}
   </div>`;
 
+const toggle = (id, label, on) =>
+  `<input type="checkbox" role="switch" class="switch" id="${id}" aria-label="${label}" ${on ? 'checked' : ''} />`;
+
+function renderYouTube(state) {
+  return (
+    row('Show the video', 'Off plays only the sound. There is also a button for it while a YouTube song plays', toggle('show-video', 'Show the video', state.showVideo)) +
+    row(
+      'Search YouTube from Momento',
+      state.youtubeKey
+        ? 'On. Google allows about 100 searches a day with a free key'
+        : 'Needs a free key of your own. At console.cloud.google.com, make a project, turn on “YouTube Data API v3”, then create an API key under Credentials',
+      state.youtubeKey
+        ? '<button type="button" class="btn btn--secondary btn--sm" data-action="remove-youtube-key">Remove key</button>'
+        : '<button type="button" class="btn btn--secondary btn--sm" data-action="add-youtube-key">Add key…</button>'
+    )
+  );
+}
+
 function renderThemes(current) {
   return `
     <fieldset class="theme-grid">
@@ -57,8 +75,6 @@ function renderIsland(state, isDesktop) {
         </label>`
       ).join('')}
     </div>`;
-  const toggle = (id, label, on) =>
-    `<input type="checkbox" role="switch" class="switch" id="${id}" aria-label="${label}" ${on ? 'checked' : ''} />`;
   return (
     row('Finish', '', finishes) +
     (isDesktop
@@ -80,7 +96,7 @@ function renderMusic(state) {
   const { tracks, folders } = state;
   const lost = tracks.filter((t) => t.missing);
   const inFolders = folders.reduce((n, f) => n + f.songs, 0);
-  const alone = tracks.length - inFolders;
+  const alone = tracks.filter((t) => !t.youtubeId).length - inFolders;
 
   return `
     <p class="secondary settings__intro">Momento links to your songs and leaves the files where they are. Move or rename one and its link follows.</p>
@@ -146,6 +162,15 @@ export function renderSettingsPage({ state, isDesktop }) {
       <h1 class="display page-title">Settings</h1>
       ${group('Theme', renderThemes(state.theme))}
       ${group('Dynamic Island', renderIsland(state, isDesktop))}
+      ${group(
+        'Sound',
+        row(
+          'Equalizer',
+          'Ten bands, presets, balance and speed',
+          `<button type="button" class="btn btn--secondary btn--sm" data-action="open-equalizer">Open</button>`
+        )
+      )}
+      ${group('YouTube', renderYouTube(state))}
       ${isDesktop ? group('Music', renderMusic(state)) : ''}
       ${group(
         'Keyboard',
@@ -157,7 +182,7 @@ export function renderSettingsPage({ state, isDesktop }) {
           'Listening history',
           'Recently played, play counts and recent searches',
           `<button type="button" class="btn btn--secondary btn--sm" data-action="clear-history" ${hasHistory ? '' : 'disabled'}>Clear</button>`
-        ) + `<p class="muted">Everything stays on this computer. No account, no tracking.</p>`
+        ) + `<p class="muted">Everything stays on this computer. No account, no tracking. If you add songs from YouTube, YouTube sees when you load their covers and play them, and what you search for there.</p>`
       )}
       ${state.version ? `<p class="muted settings__about">Momento ${escapeHtml(state.version)}</p>` : ''}
     </div>`;

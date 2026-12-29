@@ -83,11 +83,7 @@ export function renderAlbumDetailPage({ state, library, albumId }) {
         </div>
       </header>
 
-      ${renderSongList(album.tracks, {
-        currentTrackId: state.currentTrackId,
-        isPlaying: state.isPlaying,
-        favorites: state.favorites,
-      })}
+      ${renderSongList(album.tracks, { state })}
     </div>
   `;
 }

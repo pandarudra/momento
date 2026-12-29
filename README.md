@@ -20,8 +20,10 @@ Free. All versions are on the [releases page](https://github.com/pandarudra/mome
   - On Linux the app runs through XWayland so the island can stay centred on top. Set `GDK_BACKEND=wayland` to turn that off.
 - **Your files stay put**: adding music links to it. Move or rename a song, or the folder it is in, and Momento finds it again
 - **Library**: albums, artists, playlists, favorites, play counts, search, queue
+- **Equalizer**: ten bands, presets, preamp, balance and speed, from the sliders button next to the queue
+- **YouTube and YouTube Music**: choose Add music, Paste a YouTube link, and a video or a whole playlist joins your library like any other song
 - **Formats**: MP3, FLAC, WAV, OGG, M4A, AAC, Opus. Titles and covers are read from MP3 (ID3v2) tags; other formats show their file name
-- **No account, no tracking, no internet**
+- **No account, no tracking**, and no internet unless you add songs from YouTube
 
 ## Run it
 
@@ -51,6 +53,20 @@ The desktop app never moves, copies or deletes your music. It keeps a list in `l
 - **A song that can't be found stays listed** as "File not found", with its favorites and playlists, until you point to it or remove it.
 - **The same recording is listed once**, even if you have several copies.
 
+## How YouTube songs work
+
+They play in YouTube's own player. You hear only the sound until you choose Show video, in the player bar, in Now Playing or in Settings. Momento keeps only the link, title and channel; nothing is downloaded. No account or key is needed to play them.
+
+**To search YouTube from Momento's search box**, add a free Google API key in Settings, YouTube. Google allows about 100 searches a day with one. It is stored on your computer and sent only to Google.
+
+> YouTube's [developer policies](https://developers.google.com/youtube/terms/developer-policies) ask that its player be visible while it plays. Turn on Show the video to follow them.
+
+- **They use little data.** The desktop app asks for the smallest picture, 144p, which takes about a third of the data. For a sharper one, show the video and pick a quality from its gear menu; that choice is kept. In a browser YouTube picks the quality itself, usually 480p, until you choose one there.
+- **The equalizer doesn't reach them.** YouTube keeps its sound to itself, so only volume and speed apply.
+- **Some videos can't be added**, because their owners only allow them on YouTube. Private playlists can't be read either, and long ones stop at 200 songs.
+- **In a browser, open Momento at `localhost`**, not `127.0.0.1`. Record labels' videos refuse to play from a bare address.
+- **On Linux**, hardware decoding of AV1 video is off because it fails on some graphics drivers. Set `GST_PLUGIN_FEATURE_RANK` yourself to change that.
+
 ## Make a theme
 
 1. Copy a block in [`web/css/themes.css`](web/css/themes.css) and change its colors.
@@ -63,7 +79,7 @@ The desktop app never moves, copies or deletes your music. It keeps a list in `l
 | --- | --- |
 | `npm run dev` | Desktop app |
 | `npm run build` | Installers for the system you're on |
-| `npm run verify` | Checks playback logic, tags, themes and contrast |
+| `npm run verify` | Checks playback logic, tags, YouTube links, equalizer settings, themes and contrast |
 | `cargo test` in `src-tauri/` | Checks linking, moving and finding songs |
 | `npm run manifest` | Lists the songs in `storage/` for browser mode |
 | `npm run icons` | Rebuilds app icons from `src-tauri/app-icon.png` |
@@ -76,6 +92,8 @@ web/            the app: plain HTML, CSS and ES modules, no build step
   css/themes.css      every color
   css/playback.css    sliders, play button and the island
   js/components/island-view.js   the island, used by all four places it appears
+  js/core/equalizer.js           bands, presets and the audio chain
+  youtube.html        the page YouTube's player runs in
 src-tauri/      desktop shell
   src/library.rs      links to songs, and follows them when they move
   src/lib.rs          windows, dialogs and the local audio server

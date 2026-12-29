@@ -1,5 +1,6 @@
 import { STORAGE_KEYS } from '../config.js';
 import { storageService } from '../services/storage-service.js';
+import { searchVideos } from '../services/youtube.js';
 import { debounce } from '../utils/debounce.js';
 import { escapeHtml, highlightMatch } from '../utils/format-time.js';
 import { icon } from '../utils/icons.js';
@@ -16,6 +17,7 @@ export class SearchOverlay {
     this.selectedIndex = 0;
     this.flatResults = [];
     this.history = [];
+    this.youtube = { query: '' }; // the last search there: { query, videos } or { query, note }
 
     this.el = document.createElement('dialog');
     this.el.className = 'search-overlay';
@@ -123,7 +125,36 @@ export class SearchOverlay {
     });
   }
 
+  /** Asked for rather than run while typing, because Google allows few searches a day. */
+  async searchYouTube() {
+    const query = this.query.trim();
+    this.youtube = { query, note: 'Searching YouTube…' };
+    this.renderResults();
+    let answer;
+    try {
+      const videos = await searchVideos(query, this.state.get('youtubeKey'));
+      answer = videos.length > 0 ? { query, videos } : { query, note: 'YouTube found nothing' };
+    } catch (err) {
+      answer = { query, note: err.message };
+    }
+    if (this.youtube.query !== query) return; // another search has started since
+    this.youtube = answer;
+    this.renderResults();
+    this.selectedIndex = Math.max(0, this.flatResults.findIndex((r) => r.kind === 'video'));
+    this.updateSelection();
+  }
+
+  async playVideo(video) {
+    const id = `youtube:${video.id}`;
+    if (!this.library.getTrackById(id)) await this.library.addYouTube(`https://youtu.be/${video.id}`);
+    this.player.playTrack(id);
+  }
+
   activateResult(item) {
+    if (item.kind === 'youtube') {
+      this.searchYouTube();
+      return;
+    }
     if (this.query.trim()) this.saveHistoryTerm(this.query);
     if (item.kind === 'track') {
       this.player.playTrack(item.id);
@@ -133,6 +164,8 @@ export class SearchOverlay {
       this.onNavigate('artist', item.id);
     } else if (item.kind === 'playlist') {
       this.onNavigate('playlist', item.id);
+    } else if (item.kind === 'video') {
+      this.playVideo(item.data);
     }
     this.close();
   }
@@ -208,16 +241,14 @@ export class SearchOverlay {
       p.name.toLowerCase().includes(q)
     );
 
+    let html = '';
     if (tracks.length + albums.length + artists.length + playlists.length === 0) {
-      body.innerHTML = `
+      html = `
         <div class="empty-state" style="padding:36px;">
-          <p class="secondary">No matches found for "${escapeHtml(this.query)}".</p>
+          <p class="secondary">Nothing in your library matches "${escapeHtml(this.query)}".</p>
         </div>
       `;
-      return;
     }
-
-    let html = '';
 
     const pushGroup = (title, items, renderItem) => {
       if (items.length === 0) return;
@@ -235,7 +266,7 @@ export class SearchOverlay {
       tracks.map((t) => ({ kind: 'track', id: t.id, data: t })),
       (item, idx) => `
         <button type="button" class="search-result-item${idx === this.selectedIndex ? ' is-selected' : ''}" data-so-idx="${idx}">
-          ${renderArtwork(item.data.artworkUrl, item.data.title, { className: 'search-result-item__art' })}
+          ${renderArtwork(item.data.thumbUrl, item.data.title, { className: 'search-result-item__art' })}
           <div style="flex:1;min-width:0;">
             <div class="truncate" style="font-weight:600;font-size:14px;">${highlightMatch(item.data.title, this.query)}</div>
             <div class="truncate muted" style="font-size:12px;">${highlightMatch(item.data.artist, this.query)}, ${highlightMatch(item.data.album, this.query)}</div>
@@ -292,6 +323,30 @@ export class SearchOverlay {
         `;
       }
     );
+
+    if (this.state.get('youtubeKey')) {
+      const { query, videos, note } = this.youtube;
+      const isAnswered = query === this.query.trim();
+      if (isAnswered && note) html += `<div class="search-group__title">YouTube</div><p class="secondary search-note" role="status">${escapeHtml(note)}</p>`;
+      pushGroup(
+        'YouTube',
+        isAnswered ? (videos || []).map((v) => ({ kind: 'video', id: v.id, data: v })) : [{ kind: 'youtube' }],
+        (item, idx) => `
+          <button type="button" class="search-result-item${idx === this.selectedIndex ? ' is-selected' : ''}" data-so-idx="${idx}">
+            ${
+              item.data
+                ? `${renderArtwork(`https://i.ytimg.com/vi/${item.id}/mqdefault.jpg`, item.data.title, { className: 'search-result-item__art' })}
+            <div style="flex:1;min-width:0;">
+              <div class="truncate" style="font-weight:600;font-size:14px;">${escapeHtml(item.data.title)}</div>
+              <div class="truncate muted" style="font-size:12px;">${escapeHtml(item.data.artist)}</div>
+            </div>
+            <span class="muted" style="font-size:12px;">YouTube</span>`
+                : `${icon('search')} <span class="truncate">Search YouTube for "${escapeHtml(this.query.trim())}"</span>`
+            }
+          </button>
+        `
+      );
+    }
 
     body.innerHTML = html;
     body.querySelectorAll('[data-so-idx]').forEach((btn) => {

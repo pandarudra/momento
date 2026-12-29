@@ -1,5 +1,5 @@
 import { renderMediaCard } from '../components/song-card.js';
-import { renderSongList } from '../components/song-list.js';
+import { pageOf, renderSongList } from '../components/song-list.js';
 import { escapeHtml } from '../utils/format-time.js';
 import { icon } from '../utils/icons.js';
 
@@ -39,6 +39,7 @@ export function renderLibraryPage({ state, tracks, title, emptyHtml, ordered = f
     : tracks;
 
   const sorted = ordered ? filtered : sortTracks(filtered, sortBy, sortDir);
+  const { items, pager } = pageOf(sorted, state);
 
   return `
     <div class="page-view animate-view">
@@ -110,7 +111,7 @@ export function renderLibraryPage({ state, tracks, title, emptyHtml, ordered = f
         viewMode === 'grid' && sorted.length > 0
           ? `
         <div class="card-grid">
-          ${sorted
+          ${items
             .map((track) =>
               renderMediaCard({
                 kind: 'track',
@@ -122,11 +123,10 @@ export function renderLibraryPage({ state, tracks, title, emptyHtml, ordered = f
             )
             .join('')}
         </div>
+        ${pager}
       `
           : renderSongList(sorted, {
-              currentTrackId: state.currentTrackId,
-              isPlaying: state.isPlaying,
-              favorites: state.favorites,
+              state,
               highlightQuery: state.libraryFilter || '',
               emptyMessage: `No songs match "${state.libraryFilter}".`,
             })

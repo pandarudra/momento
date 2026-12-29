@@ -90,7 +90,7 @@ class StorageService {
         const tx = db.transaction(STORE_META, 'readwrite');
         tx.objectStore(STORE_META).put(entry);
         tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false); // also follows an error
       } catch {
         resolve(false);
       }

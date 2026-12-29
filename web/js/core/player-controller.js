@@ -1,5 +1,6 @@
 import { REPEAT_MODES, STORAGE_KEYS } from '../config.js';
 import { storageService } from '../services/storage-service.js';
+import { debounce } from '../utils/debounce.js';
 
 function shuffleIds(ids, keepFirstId = null) {
   const pool = keepFirstId ? ids.filter((id) => id !== keepFirstId) : [...ids];
@@ -18,6 +19,11 @@ export class PlayerController {
     this.bus = eventBus;
     this.lastSavedPos = 0;
     this.loadedSrc = '';
+
+    this.saveVolume = debounce(() => {
+      storageService.set(STORAGE_KEYS.VOLUME, this.state.get('volume'));
+      storageService.set(STORAGE_KEYS.MUTED, this.state.get('muted'));
+    });
 
     this.restorePreferences();
     this.bindEngine();
@@ -138,7 +144,7 @@ export class PlayerController {
     this.engine.on('loadedmetadata', ({ duration }) => {
       if (duration > 0) {
         this.state.setState({ duration });
-        this.syncTrackDuration(this.state.get('currentTrackId'), duration);
+        this.library.setDuration(this.state.get('currentTrackId'), duration);
       }
     });
 
@@ -152,17 +158,6 @@ export class PlayerController {
       const track = this.getCurrentTrack();
       this.bus.emit('toast', { message: track ? `Can't play "${track.title}". ${message}` : message, duration: 4200 });
     });
-  }
-
-  syncTrackDuration(trackId, duration) {
-    if (!trackId || !duration) return;
-    const tracks = this.state.get('tracks');
-    const idx = tracks.findIndex((t) => t.id === trackId);
-    if (idx !== -1 && !tracks[idx].duration) {
-      const next = [...tracks];
-      next[idx] = { ...next[idx], duration };
-      this.state.setState({ tracks: next });
-    }
   }
 
   persistQueue(queue, queueIndex, currentTrackId) {
@@ -351,8 +346,7 @@ export class PlayerController {
     const muted = clamped === 0 ? true : false;
     this.engine.setMuted(muted);
     this.state.setState({ volume: clamped, muted });
-    storageService.set(STORAGE_KEYS.VOLUME, clamped);
-    storageService.set(STORAGE_KEYS.MUTED, muted);
+    this.saveVolume();
   }
 
   toggleMute() {

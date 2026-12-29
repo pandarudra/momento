@@ -5,7 +5,7 @@ import { renderScrubber, setScrubber } from '../utils/scrubber.js';
 const SIZE_ORDER = ['minimal', 'compact', 'expanded'];
 const NEXT_ON_CLICK = { minimal: 'compact', compact: 'expanded', expanded: 'compact' };
 const PEEK_MS = 2600;
-const MORPH_MS = 640; // a little longer than --dur in playback.css
+const MORPH_MS = 320; // a little longer than --dur in playback.css
 
 /**
  * The Dynamic Island itself, with no idea where it lives. The app, the desktop window,

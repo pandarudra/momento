@@ -269,4 +269,72 @@ const redOnGrey = dominantHue(pixels([80, 90, 90, 90], [20, 200, 30, 30]));
 assert.ok(redOnGrey.chroma === 1 && redOnGrey.hue > 15 && redOnGrey.hue < 40, `Red cover gave hue ${redOnGrey.hue}`);
 assert.equal(dominantHue(pixels([100, 128, 128, 128])).chroma, 0);
 
+// 8. YouTube links: what people paste is understood, and look-alikes are refused
+const { parseYouTubeLink, isYouTubeSrc } = await import('../web/js/services/youtube.js');
+const id = 'dQw4w9WgXcQ';
+for (const link of [
+  `https://www.youtube.com/watch?v=${id}&list=RD${id}&t=42s`,
+  `https://music.youtube.com/watch?v=${id}&si=abc`,
+  ` https://youtu.be/${id}?si=abc `,
+  `youtube.com/shorts/${id}`,
+  `https://m.youtube.com/live/${id}`,
+]) {
+  assert.deepEqual(parseYouTubeLink(link), { video: id }, link);
+}
+assert.deepEqual(parseYouTubeLink('https://music.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5V'), { list: 'PLFgquLnL59alCl_2TQvOiD5V' });
+for (const link of ['', 'hello', `https://youtube.com.evil.example/watch?v=${id}`, 'https://youtu.be/<script>', 'https://www.youtube.com/@someone', `javascript:alert(1)//youtube.com/watch?v=${id}`]) {
+  assert.equal(parseYouTubeLink(link), null, link);
+}
+assert.ok(isYouTubeSrc(`./youtube.html#v=${id}`) && isYouTubeSrc(`http://localhost:4000/youtube#v=${id}`));
+assert.ok(!isYouTubeSrc('../storage/youtube.mp3'));
+
+// Videos are kept between launches, and removing one forgets it
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ title: 'Song', author_name: 'Band - Topic' }) });
+await library.addYouTube(`https://youtu.be/${id}`);
+await library.addYouTube(`https://youtu.be/${id}`);
+const videos = () => JSON.parse(localStorage.getItem('momento.youtube')).map((v) => [v.id, v.artist]);
+assert.deepEqual(videos(), [[id, 'Band']]);
+assert.ok(isYouTubeSrc(library.getTrackById(`youtube:${id}`).src));
+await library.removeTrack(`youtube:${id}`);
+assert.deepEqual(videos(), []);
+
+// Searching: Google's escaped titles are readable, and its refusals become plain words
+const { searchVideos } = await import('../web/js/services/youtube.js');
+const reply = (status, body) => (globalThis.fetch = async (url, { headers }) => {
+  assert.ok(!url.includes('KEY') && headers['X-Goog-Api-Key'] === 'KEY', 'The key belongs in the header, not the address');
+  return { ok: status === 200, status, json: async () => body };
+});
+reply(200, { items: [{ id: { videoId: id }, snippet: { title: 'Rock &amp; Roll &#39;72', channelTitle: 'Band - Topic' } }, { id: {} }] });
+assert.deepEqual(await searchVideos('rock', 'KEY'), [{ id, title: "Rock & Roll '72", artist: 'Band' }]);
+reply(400, { error: { message: 'x', details: [{ reason: 'API_KEY_INVALID' }] } });
+await assert.rejects(searchVideos('rock', 'KEY'), /doesn't recognise/);
+reply(403, { error: { errors: [{ reason: 'quotaExceeded' }] } });
+await assert.rejects(searchVideos('rock', 'KEY'), /for today/);
+
+// 9. Equalizer: settings are safe whatever was stored, and presets are recognised
+const { BANDS, PRESETS, cleanSound, presetOf } = await import('../web/js/core/equalizer.js');
+for (const junk of [null, 'x', { gains: 'loud', speed: null }]) {
+  assert.deepEqual(cleanSound(junk), { on: false, gains: BANDS.map(() => 0), preamp: 0, balance: 0, speed: 1 });
+}
+assert.deepEqual([cleanSound({ gains: [99] }).gains[0], cleanSound({ speed: 0 }).speed, cleanSound({ balance: -5 }).balance], [12, 0.5, -1]);
+for (const [name, gains] of Object.entries(PRESETS)) {
+  assert.equal(gains.length, BANDS.length, name);
+  assert.equal(presetOf(cleanSound({ gains }).gains), name);
+}
+assert.equal(presetOf([1, 0, 0, 0, 0, 0, 0, 0, 0, 0]), '');
+
+// 10. Long lists come in pages, and a page past the end shows the last one
+const { PAGE_SIZE, renderSongList } = await import('../web/js/components/song-list.js');
+const many = Array.from({ length: PAGE_SIZE * 10 + 1 }, (_, i) => ({ id: `s${i}`, title: `Song ${i}`, artist: 'A', album: 'B' }));
+const listed = (count, listPage) => {
+  const html = renderSongList(many.slice(0, count), { state: { favorites: [], listPage } });
+  return {
+    rows: [...html.matchAll(/class="song-row__num">(\d+)/g)].map((m) => Number(m[1])),
+    pager: [...html.matchAll(/pager__page"[^>]*>(\d+)|pager__gap"[^>]*>(…)/g)].map((m) => m[1] || m[2]).join(' '),
+  };
+};
+assert.deepEqual([listed(PAGE_SIZE, 1).rows.length, listed(PAGE_SIZE, 1).pager], [PAGE_SIZE, '']);
+assert.deepEqual([listed(many.length, 5).rows[0], listed(many.length, 5).pager], [PAGE_SIZE * 4 + 1, '1 … 4 5 6 … 11']);
+assert.deepEqual([listed(many.length, 99).rows, listed(many.length, 1).pager], [[many.length], '1 2 … 11']);
+
 console.log(`ALL CHECKS PASSED (${manifest.tracks.length} songs, ${jsFiles.length} modules, ${THEMES.length} themes).`);

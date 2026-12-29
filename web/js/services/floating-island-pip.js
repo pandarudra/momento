@@ -39,7 +39,7 @@ export class FloatingIslandPiP {
         const now = Date.now();
         if (now - this.lastTimeSync >= 450) {
           this.lastTimeSync = now;
-          this.syncTauriIslandState(currentTime, duration);
+          this.sendToIsland({ currentTime, duration });
         }
       }
     });
@@ -77,14 +77,13 @@ export class FloatingIslandPiP {
     }
   }
 
-  async syncTauriIslandState(overrideTime = null, overrideDuration = null) {
-    if (!this.isTauri()) return;
+  async syncTauriIslandState() {
     const track = this.player.getCurrentTrack();
     const artworkDataUrl = track?.artworkUrl
       ? await this.resolveArtworkDataUrl(track.artworkUrl)
       : '';
 
-    const payload = {
+    await this.sendToIsland({
       mode: this.state.get('islandMode') || 'compact',
       finish: this.state.get('islandStyle') || 'theme',
       theme: this.state.get('theme'),
@@ -96,11 +95,13 @@ export class FloatingIslandPiP {
       isPlaying: Boolean(this.state.get('isPlaying')),
       shuffle: Boolean(this.state.get('shuffle')),
       repeat: this.state.get('repeat') || 'off',
-      currentTime: overrideTime ?? (this.state.get('currentTime') || 0),
-      duration: overrideDuration ?? (this.state.get('duration') || track?.duration || 0),
+      currentTime: this.state.get('currentTime') || 0,
+      duration: this.state.get('duration') || track?.duration || 0,
       windowClosed: this.windowClosed,
-    };
+    });
+  }
 
+  async sendToIsland(payload) {
     try {
       await window.__TAURI__.core.invoke('sync_island_state', { payload });
     } catch {

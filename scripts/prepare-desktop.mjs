@@ -14,7 +14,8 @@ const DIST_DIR = join(ROOT, 'dist-desktop');
 rmSync(DIST_DIR, { recursive: true, force: true });
 mkdirSync(join(DIST_DIR, 'data'), { recursive: true });
 
-cpSync(WEB_DIR, DIST_DIR, { recursive: true });
+// Windows have no tab to show icon.png in; the app's own icons are in src-tauri/icons.
+cpSync(WEB_DIR, DIST_DIR, { recursive: true, filter: (file) => !file.endsWith('icon.png') });
 writeFileSync(join(DIST_DIR, 'data', 'library-manifest.json'), '{ "tracks": [] }\n');
 
 console.log(`Prepared ${DIST_DIR} for Tauri.`);

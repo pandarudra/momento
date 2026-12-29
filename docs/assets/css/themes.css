@@ -211,16 +211,12 @@
   --radius-xl: 20px;
   --radius-pill: 9999px;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-  --accent-ring: color-mix(in srgb, var(--accent) 38%, transparent);
-  --bg-glass: color-mix(in srgb, var(--bg-primary) 88%, transparent);
-  --shadow-sm: 0 1px 3px rgb(var(--shadow-rgb) / 0.3);
   --shadow-md: 0 8px 24px rgb(var(--shadow-rgb) / 0.32);
   --shadow-lg: 0 22px 56px rgb(var(--shadow-rgb) / 0.42);
 }
 [data-theme='minimal'],
 [data-theme='calm'],
 [data-theme='cassette'] {
-  --shadow-sm: 0 1px 2px rgb(var(--shadow-rgb) / 0.1);
   --shadow-md: 0 8px 22px rgb(var(--shadow-rgb) / 0.13);
   --shadow-lg: 0 22px 52px rgb(var(--shadow-rgb) / 0.2);
 }
@@ -238,7 +234,7 @@
   --radius-md: 18px;
   --radius-lg: 22px;
   --radius-xl: 30px;
-  --dur-fast: 180ms;
-  --dur-base: 280ms;
-  --dur-slow: 420ms;
+  --dur-fast: 110ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
 }

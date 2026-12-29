@@ -181,11 +181,7 @@ export function renderHomePage({ state, library, player }) {
         <div class="section-header">
           <h2 class="section-heading">Most played</h2>
         </div>
-        ${renderSongList(popular, {
-          currentTrackId: state.currentTrackId,
-          isPlaying: state.isPlaying,
-          favorites: state.favorites,
-        })}
+        ${renderSongList(popular, { state })}
       </section>`
           : ''
       }

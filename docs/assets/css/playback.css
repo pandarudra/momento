@@ -12,7 +12,7 @@
   position: absolute;
   inset: 0;
   background: currentColor;
-  transition: clip-path 260ms cubic-bezier(0.3, 0.9, 0.3, 1);
+  transition: clip-path 80ms cubic-bezier(0.3, 0.9, 0.3, 1);
 }
 .pp i:first-child {
   clip-path: polygon(10% 0, 56% 25%, 56% 75%, 10% 100%);
@@ -41,7 +41,7 @@
   border-radius: 2px;
   background: var(--fill, var(--accent));
   transform: scaleY(0.22);
-  transition: transform 300ms ease;
+  transition: transform 120ms ease;
 }
 .eq-bars.is-playing span {
   animation: eq 900ms cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
@@ -120,7 +120,7 @@
   --w: min(372px, 100vw - 24px);
   --h: 56px;
   --r: 28px;
-  --dur: 620ms;
+  --dur: 300ms;
   --fill: var(--island-accent);
   --track: color-mix(in srgb, var(--island-ink) 24%, transparent);
   --soft: color-mix(in srgb, var(--island-ink) 13%, transparent);
@@ -144,7 +144,7 @@
     height var(--dur) var(--ease-spring),
     border-radius var(--dur) var(--ease-spring),
     background-color 300ms ease,
-    transform 300ms var(--ease-spring);
+    transform 150ms var(--ease-spring);
 }
 .island *,
 .island *::before {
@@ -224,7 +224,7 @@
   background-position: center;
   filter: blur(36px) saturate(1.5);
   opacity: 0;
-  transition: opacity 500ms ease;
+  transition: opacity 250ms ease;
   pointer-events: none;
 }
 .island[data-mode='expanded'] .island__glow {
@@ -305,10 +305,10 @@
   background: var(--soft);
   opacity: 0;
   transform: scale(0.8);
-  transition: opacity 140ms ease, transform 260ms var(--ease-spring);
+  transition: opacity 100ms ease, transform 150ms var(--ease-spring);
 }
 .island__btn:hover::before { opacity: 1; transform: none; }
-.island__btn > * { position: relative; transition: transform 260ms var(--ease-spring); }
+.island__btn > * { position: relative; transition: transform 150ms var(--ease-spring); }
 .island__btn:active > * { transform: scale(0.8); }
 .island__btn svg { width: 18px; height: 18px; display: block; }
 .island__btn.is-on { color: var(--fill); }
@@ -399,7 +399,7 @@
 }
 /* Detail arrives once the shape has room for it */
 .island[data-mode='expanded'] :is(.island__seek, .island__corner, .island__foot) {
-  transition: transform var(--dur) var(--ease-spring), opacity 240ms ease 130ms, visibility 0ms;
+  transition: transform var(--dur) var(--ease-spring), opacity 140ms ease 60ms, visibility 0ms;
 }
 
 /* Pop-out window: the window is the island */

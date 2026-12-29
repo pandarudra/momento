@@ -66,7 +66,7 @@ export class QueueDrawer {
           <div>
             <h3 class="queue-drawer__label">Now playing</h3>
             <div class="queue-item is-current">
-              ${renderArtwork(currentTrack.artworkUrl, currentTrack.title, { className: 'queue-item__art' })}
+              ${renderArtwork(currentTrack.thumbUrl, currentTrack.title, { className: 'queue-item__art' })}
               <div style="flex:1;min-width:0;">
                 <div class="truncate" style="font-size:13px;font-weight:600;color:var(--accent);">${escapeHtml(currentTrack.title)}</div>
                 <div class="truncate muted" style="font-size:12px;">${escapeHtml(currentTrack.artist)}</div>
@@ -87,7 +87,7 @@ export class QueueDrawer {
                   .map(
                     ({ track, pos }) => `
               <div class="queue-item" data-qd-jump="${pos}" role="button" tabindex="0" aria-label="Play ${escapeHtml(track.title)}">
-                ${renderArtwork(track.artworkUrl, track.title, { className: 'queue-item__art' })}
+                ${renderArtwork(track.thumbUrl, track.title, { className: 'queue-item__art' })}
                 <div style="flex:1;min-width:0;">
                   <div class="truncate" style="font-size:13px;font-weight:500;">${escapeHtml(track.title)}</div>
                   <div class="truncate muted" style="font-size:12px;">${escapeHtml(track.artist)}</div>

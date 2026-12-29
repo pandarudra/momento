@@ -108,9 +108,7 @@ export function renderArtistDetailPage({ state, library, artistId }) {
         <section class="section-block">
           <h2 class="section-heading">Recently played</h2>
           ${renderSongList(recentByArtist, {
-            currentTrackId: state.currentTrackId,
-            isPlaying: state.isPlaying,
-            favorites: state.favorites,
+            state,
             showHeader: false,
           })}
         </section>
@@ -120,11 +118,7 @@ export function renderArtistDetailPage({ state, library, artistId }) {
 
       <section class="section-block">
         <h2 class="section-heading">All songs</h2>
-        ${renderSongList(artist.tracks, {
-          currentTrackId: state.currentTrackId,
-          isPlaying: state.isPlaying,
-          favorites: state.favorites,
-        })}
+        ${renderSongList(artist.tracks, { state })}
       </section>
     </div>
   `;

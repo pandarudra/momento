@@ -5,13 +5,15 @@ import { renderScrubber, setScrubber } from '../utils/scrubber.js';
 import { renderArtwork } from './artwork.js';
 
 export class PlayerBar {
-  constructor({ player, library, state, bus, onOpenNowPlaying, onToggleQueue, onMinimizeToIsland }) {
+  constructor({ player, library, state, bus, onOpenNowPlaying, onToggleQueue, onOpenEqualizer, onToggleVideo, onMinimizeToIsland }) {
     this.player = player;
     this.library = library;
     this.state = state;
     this.bus = bus;
     this.onOpenNowPlaying = onOpenNowPlaying;
     this.onToggleQueue = onToggleQueue;
+    this.onOpenEqualizer = onOpenEqualizer;
+    this.onToggleVideo = onToggleVideo;
     this.onMinimizeToIsland = onMinimizeToIsland;
     this.el = document.createElement('footer');
     this.el.className = 'player-bar';
@@ -33,8 +35,8 @@ export class PlayerBar {
     );
 
     this.state.subscribe(
-      ['isPlaying', 'volume', 'muted', 'shuffle', 'repeat', 'favorites', 'isQueueOpen'],
-      () => this.syncControlsInPlace()
+      ['isPlaying', 'volume', 'muted', 'shuffle', 'repeat', 'favorites', 'isQueueOpen', 'showVideo'],
+      () => this.sync()
     );
 
     this.bus.on('player:time', ({ currentTime, duration }) => {
@@ -61,6 +63,10 @@ export class PlayerBar {
         this.onOpenNowPlaying();
       } else if (action === 'queue') {
         this.onToggleQueue();
+      } else if (action === 'equalizer') {
+        this.onOpenEqualizer();
+      } else if (action === 'video') {
+        this.onToggleVideo();
       } else if (action === 'minimize-island') {
         this.onMinimizeToIsland();
       }
@@ -88,58 +94,39 @@ export class PlayerBar {
     });
   }
 
-  syncControlsInPlace() {
-    if (!this.el.firstElementChild) {
-      this.render();
-      return;
-    }
+  /** Brings every control in line with the state, without rebuilding any that may be in use. */
+  sync() {
+    const get = (k) => this.state.get(k);
     const track = this.player.getCurrentTrack();
-    const isPlaying = Boolean(this.state.get('isPlaying'));
-    const volume = this.state.get('volume');
-    const muted = Boolean(this.state.get('muted'));
-    const shuffle = Boolean(this.state.get('shuffle'));
-    const repeat = this.state.get('repeat');
-    const isFav = track ? this.library.isFavorite(track.id) : false;
-    const displayVol = muted ? 0 : volume;
+    const muted = get('muted') || get('volume') === 0;
+    const repeat = get('repeat');
+    const isFav = Boolean(track && this.library.isFavorite(track.id));
+    const set = (name, { on, label, glyph }) =>
+      this.el.querySelectorAll(`[data-pb="${name}"]`).forEach((btn) => {
+        if (on !== undefined) btn.classList.toggle('is-active', on);
+        if (label) btn.title = label;
+        if (label) btn.setAttribute('aria-label', label);
+        if (glyph) btn.innerHTML = icon(glyph);
+      });
 
-    this.el.querySelectorAll('[data-pb="play"]').forEach((btn) => {
-      btn.setAttribute('aria-label', isPlaying ? 'Pause' : 'Play');
-      btn.title = `${isPlaying ? 'Pause' : 'Play'} (Space)`;
-      btn.querySelector('.pp').classList.toggle('is-playing', isPlaying);
+    set('play', { label: get('isPlaying') ? 'Pause' : 'Play' });
+    this.el.querySelectorAll('.pp').forEach((pp) => pp.classList.toggle('is-playing', Boolean(get('isPlaying'))));
+    set('shuffle', { on: Boolean(get('shuffle')) });
+    this.el.querySelector('[data-pb="shuffle"]').setAttribute('aria-pressed', String(Boolean(get('shuffle'))));
+    set('repeat', {
+      on: repeat !== REPEAT_MODES.OFF,
+      label: `Repeat: ${repeat}`,
+      glyph: repeat === REPEAT_MODES.ONE ? 'repeatOne' : 'repeat',
     });
-
-    const shuffleBtn = this.el.querySelector('[data-pb="shuffle"]');
-    if (shuffleBtn) {
-      shuffleBtn.classList.toggle('is-active', shuffle);
-      shuffleBtn.setAttribute('aria-pressed', String(shuffle));
-    }
-
-    const repeatBtn = this.el.querySelector('[data-pb="repeat"]');
-    if (repeatBtn) {
-      repeatBtn.classList.toggle('is-active', repeat !== REPEAT_MODES.OFF);
-      repeatBtn.setAttribute('title', `Repeat: ${repeat}`);
-      repeatBtn.innerHTML = repeat === REPEAT_MODES.ONE ? icon('repeatOne') : icon('repeat');
-    }
-
-    const favBtn = this.el.querySelector('[data-pb="favorite"]');
-    if (favBtn) {
-      favBtn.classList.toggle('is-active', isFav);
-      favBtn.setAttribute('aria-label', isFav ? 'Remove from favorites' : 'Add to favorites');
-      favBtn.innerHTML = isFav ? icon('heartFilled') : icon('heart');
-    }
-
-    const muteBtn = this.el.querySelector('[data-pb="mute"]');
-    if (muteBtn) {
-      muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-      muteBtn.innerHTML = muted || volume === 0 ? icon('volumeMute') : icon('volume');
-    }
-
-    const volInput = this.el.querySelector('[data-pb-volume]');
-    setScrubber(volInput, displayVol, 1, { time: false });
-
-    const queueBtn = this.el.querySelector('[data-pb="queue"]');
-    if (queueBtn) queueBtn.classList.toggle('is-active', Boolean(this.state.get('isQueueOpen')));
-
+    set('favorite', {
+      on: isFav,
+      label: isFav ? 'Remove from favorites' : 'Add to favorites',
+      glyph: isFav ? 'heartFilled' : 'heart',
+    });
+    set('mute', { label: get('muted') ? 'Unmute' : 'Mute', glyph: muted ? 'volumeMute' : 'volume' });
+    set('queue', { on: Boolean(get('isQueueOpen')) });
+    set('video', { on: get('showVideo'), label: get('showVideo') ? 'Hide video' : 'Show video' });
+    setScrubber(this.el.querySelector('[data-pb-volume]'), get('muted') ? 0 : get('volume'), 1, { time: false });
   }
 
   updateProgressDom(currentTime, duration) {
@@ -153,24 +140,14 @@ export class PlayerBar {
 
   render() {
     const track = this.player.getCurrentTrack();
-    const isPlaying = this.state.get('isPlaying');
-    const volume = this.state.get('volume');
-    const muted = this.state.get('muted');
-    const shuffle = this.state.get('shuffle');
-    const repeat = this.state.get('repeat');
-    const isFav = track ? this.library.isFavorite(track.id) : false;
-    const currentTime = this.state.get('currentTime') || 0;
-    const duration = this.state.get('duration') || track?.duration || 0;
-
-    const repeatIcon = repeat === REPEAT_MODES.ONE ? icon('repeatOne') : icon('repeat');
-    const repeatActive = repeat !== REPEAT_MODES.OFF ? ' is-active' : '';
-    const volIcon = muted || volume === 0 ? icon('volumeMute') : icon('volume');
-    const displayVol = muted ? 0 : volume;
+    const button = (name, glyph, label, extra = '') =>
+      `<button type="button" class="icon-btn ${extra}" data-pb="${name}" aria-label="${label}" title="${label}">${icon(glyph)}</button>`;
+    const play = `<button type="button" class="icon-btn icon-btn--play" data-pb="play">${playGlyph(this.state.get('isPlaying'))}</button>`;
 
     this.el.innerHTML = `
       <div class="player-bar__track">
         <button type="button" class="player-bar__art-btn" data-pb="now-playing" aria-label="Open Now Playing" title="Open Now Playing">
-          ${renderArtwork(track?.artworkUrl || '', track?.title)}
+          ${renderArtwork(track?.thumbUrl || '', track?.title)}
           <span class="player-bar__art-hint" aria-hidden="true">${icon('arrowUp')}</span>
         </button>
         <div class="player-bar__meta">
@@ -181,87 +158,43 @@ export class PlayerBar {
             ${escapeHtml(track?.artist || 'Pick a song to start')}
           </span>
         </div>
-        ${
-          track
-            ? `
-          <button
-            type="button"
-            class="icon-btn${isFav ? ' is-active' : ''}"
-            data-pb="favorite"
-            aria-label="${isFav ? 'Remove from favorites' : 'Add to favorites'}"
-            title="Favorite (F)"
-          >
-            ${isFav ? icon('heartFilled') : icon('heart')}
-          </button>
-        `
-            : ''
-        }
+        ${track ? button('favorite', 'heart', 'Add to favorites') : ''}
       </div>
 
       <div class="player-bar__center">
         <div class="player-controls">
-          <button type="button" class="icon-btn icon-btn--toggle${shuffle ? ' is-active' : ''}" data-pb="shuffle" aria-pressed="${Boolean(shuffle)}" aria-label="Shuffle" title="Shuffle">
-            ${icon('shuffle')}
-          </button>
-          <button type="button" class="icon-btn" data-pb="prev" aria-label="Previous track" title="Previous (Ctrl+Left)">
-            ${icon('prev')}
-          </button>
-          <button type="button" class="icon-btn icon-btn--play" data-pb="play" aria-label="${isPlaying ? 'Pause' : 'Play'}" title="Play / Pause (Space)">
-            ${playGlyph(isPlaying)}
-          </button>
-          <button type="button" class="icon-btn" data-pb="next" aria-label="Next track" title="Next (Ctrl+Right)">
-            ${icon('next')}
-          </button>
-          <button type="button" class="icon-btn icon-btn--toggle${repeatActive}" data-pb="repeat" aria-label="Cycle repeat mode" title="Repeat: ${repeat}">
-            ${repeatIcon}
-          </button>
+          ${button('shuffle', 'shuffle', 'Shuffle', 'icon-btn--toggle')}
+          ${button('prev', 'prev', 'Previous track')}
+          ${play}
+          ${button('next', 'next', 'Next track')}
+          ${button('repeat', 'repeat', 'Repeat', 'icon-btn--toggle')}
         </div>
 
         <div class="progress-row">
-          <span class="progress-time" data-time-current>${formatDuration(currentTime)}</span>
-          ${renderScrubber({ value: currentTime, max: duration, label: 'Seek' })}
-          <span class="progress-time progress-time--right" data-time-total>${duration > 0 ? formatDuration(duration) : '—'}</span>
+          <span class="progress-time" data-time-current></span>
+          ${renderScrubber({ label: 'Seek' })}
+          <span class="progress-time progress-time--right" data-time-total></span>
         </div>
       </div>
 
       <div class="player-bar__right">
-        <button
-          type="button"
-          class="icon-btn"
-          data-pb="minimize-island"
-          aria-label="Shrink to Dynamic Island"
-          title="Shrink to Dynamic Island"
-        >
-          ${icon('island')}
-        </button>
-        <button
-          type="button"
-          class="icon-btn${this.state.get('isQueueOpen') ? ' is-active' : ''}"
-          data-pb="queue"
-          aria-label="Toggle queue"
-          title="Queue"
-        >
-          ${icon('queue')}
-        </button>
+        ${track?.youtubeId ? button('video', 'video', 'Show video') : ''}
+        ${button('minimize-island', 'island', 'Shrink to Dynamic Island')}
+        ${button('queue', 'queue', 'Queue')}
+        ${button('equalizer', 'equalizer', 'Equalizer')}
         <div class="volume-wrap">
-          <button type="button" class="icon-btn" data-pb="mute" aria-label="${muted ? 'Unmute' : 'Mute'}" title="Mute (M)">
-            ${volIcon}
-          </button>
-          ${renderScrubber({ value: displayVol, max: 1, step: 0.02, label: 'Volume', attrs: 'data-pb-volume' })}
+          ${button('mute', 'volume', 'Mute')}
+          ${renderScrubber({ max: 1, step: 0.02, label: 'Volume', attrs: 'data-pb-volume' })}
         </div>
       </div>
 
       <div class="player-bar__mobile-actions">
-        <button type="button" class="icon-btn" data-pb="minimize-island" aria-label="Shrink to Dynamic Island">
-          ${icon('island')}
-        </button>
-        <button type="button" class="icon-btn icon-btn--play" data-pb="play" aria-label="${isPlaying ? 'Pause' : 'Play'}">
-          ${playGlyph(isPlaying)}
-        </button>
-        <button type="button" class="icon-btn" data-pb="next" aria-label="Next track">
-          ${icon('next')}
-        </button>
+        ${button('minimize-island', 'island', 'Shrink to Dynamic Island')}
+        ${play}
+        ${button('next', 'next', 'Next track')}
       </div>
     `;
+    this.sync();
+    this.updateProgressDom(this.state.get('currentTime') || 0, this.state.get('duration') || track?.duration || 0);
   }
 }
